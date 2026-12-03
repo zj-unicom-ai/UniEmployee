@@ -27,15 +27,6 @@ export const discoverTables = (id) =>
 export const getTableSchema = (id, tableName) =>
   api.get(`/analyst/datasources/${id}/tables/${tableName}/schema`).then(r => r.data)
 
-export const getTableRelationships = (id, tables) =>
-  api.get(`/analyst/datasources/${id}/relationships`, { params: { tables } }).then(r => r.data)
-
-export const listAnnotations = (id) =>
-  api.get(`/analyst/datasources/${id}/annotations`).then(r => r.data)
-
-export const getAnnotation = (id, tableName) =>
-  api.get(`/analyst/datasources/${id}/annotations/${tableName}`).then(r => r.data)
-
 export const upsertAnnotation = (id, tableName, payload) =>
   api.put(`/analyst/datasources/${id}/annotations/${tableName}`, payload).then(r => r.data)
 
@@ -43,9 +34,6 @@ export const upsertAnnotation = (id, tableName, payload) =>
 
 export const listTerminologies = (params = {}) =>
   api.get('/analyst/terminologies', { params }).then(r => r.data)
-
-export const getTerminology = (id) =>
-  api.get(`/analyst/terminologies/${id}`).then(r => r.data)
 
 export const createTerminology = (payload) =>
   api.post('/analyst/terminologies', payload).then(r => r.data)
@@ -55,12 +43,6 @@ export const updateTerminology = (id, payload) =>
 
 export const deleteTerminology = (id) =>
   api.delete(`/analyst/terminologies/${id}`).then(r => r.data)
-
-export const addSynonym = (id, synonym) =>
-  api.post(`/analyst/terminologies/${id}/synonyms`, { synonym }).then(r => r.data)
-
-export const removeSynonym = (id, synonym) =>
-  api.delete(`/analyst/terminologies/${id}/synonyms/${synonym}`).then(r => r.data)
 
 export const toggleTerminology = (id, enabled) =>
   api.post(`/analyst/terminologies/${id}/toggle`, null, { params: { enabled } }).then(r => r.data)
@@ -109,9 +91,6 @@ export const unbindConnector = (connectorId) =>
 export const listSqlExamples = (params = {}) =>
   api.get('/analyst/sql-examples', { params }).then(r => r.data)
 
-export const getSqlExample = (id) =>
-  api.get(`/analyst/sql-examples/${id}`).then(r => r.data)
-
 export const createSqlExample = (payload) =>
   api.post('/analyst/sql-examples', payload).then(r => r.data)
 
@@ -131,9 +110,6 @@ export const toggleSqlExample = (id, enabled) =>
 
 export const createAnalystConversation = () =>
   api.post('/employees/xiaoshu/conversations').then(r => r.data)
-
-export const listAnalystConversations = (limit = 15) =>
-  api.get('/conversations', { params: { employee_id: 'xiaoshu', limit, exclude_auto: true } }).then(r => r.data)
 
 export const getAnalystConversation = (id) =>
   api.get(`/conversations/${id}`).then(r => r.data)

@@ -1,0 +1,150 @@
+---
+title: "Roadmap"
+description: "The roadmap for the OpenWork desktop app, portable capabilities, hosted workspaces, and every surface where work happens."
+---
+
+Most people use OpenWork through the desktop app today. It is where you create a workspace, work with files, connect services, add skills, and customize how your agent works.
+
+What you create there should not stay trapped there. OpenWork Connect already brings the same capabilities into compatible agents. Slack and OpenWork Web are live too. Next come persistent hosted workspaces, mobile, and more.
+
+Last updated: November 12, 2026
+
+<Info>
+  **Live** means available today. **Preview** means available today for select customers — contact us for access. **Partial** means supported with limitations. **Building** means active work. **Next** is the next product horizon. **Exploring** is a direction, not a commitment.
+</Info>
+
+## The desktop app is home
+
+The desktop app is the main OpenWork experience. It is where people work with files, run agents, manage sessions, create skills, connect services, and customize a workspace.
+
+| Capability | What it does | Status |
+| --- | --- | --- |
+| Desktop app for macOS, Windows, and Linux | A complete local-first workspace for agentic work. | Live |
+| Local files and workspaces | Work directly with the files and repositories already on your computer. | Live |
+| Skills, plugins, MCPs, and connected services | Customize what your agent knows and which systems it can use. | Live |
+| Organization-managed capabilities | Share approved skills and connections without rebuilding every setup by hand. | Live |
+| Artifacts | Preview, edit, download, and reopen generated files without leaving the desktop workspace. | Live |
+| Live artifacts | Persistent, interactive dashboards that refresh with current data from your connected apps and files every time you open them. | Live |
+| MCP Apps | Rich, interactive app views rendered directly from agent results — a created-skill card, a workflow result view, a connection status card. | Live |
+| Automations | Run any prompt on a schedule: daily, weekly, every few hours, or before and after a meeting. Event triggers are next. | Live |
+| Computer use on Mac and Windows | Let agents work in the apps on your computer, across several apps at once, and hand back the files they make. | Live |
+| Import from Claude | Bring Claude chats and Claude Code sessions into a workspace as regular OpenWork chats. | Live |
+| Built-in browser control | Let agents navigate, click, type, and capture pages in a browser that stays visible inside the app. | Live |
+| Isolated sandbox workspaces | Run work in a separate Docker or microsandbox environment, with some platform and setup limitations today. | Partial |
+| Home screen at a glance | Open the app to your live artifacts and your last activity, without digging through sessions. | Building |
+| Better organization for long-running work | Make active, waiting, and completed work easier to understand and return to. | Building |
+
+> The desktop app is where most people configure OpenWork today. Connect is how that configuration travels.
+
+## Your setup follows you
+
+What you configure in OpenWork should not stay trapped in one interface. OpenWork Connect brings the same capabilities into the agents you already use.
+
+| Capability | Status |
+| --- | --- |
+| OpenWork Connect MCP | Live |
+| Codex, Claude Code, Cursor, and OpenCode | Live |
+| Organization Collections and access controls | Live |
+| Shared and per-user authentication | Live |
+| OneDrive and SharePoint files | Live |
+| Git-based publishing and automatic sync | Building |
+
+## MCP spec compliance
+
+OpenWork implements the [MCP authorization specification](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization) on both sides of the wire: as an MCP client (the desktop app and OpenWork Cloud connections) and as an MCP server with its own authorization server (OpenWork Cloud). Items marked Building or Next track the 2026-07-28 MCP specification release.
+
+| Capability | What it does | Status |
+| --- | --- | --- |
+| OAuth 2.1 self-discovery | Connect to a compliant MCP server or enterprise MCP gateway with just its URL: `WWW-Authenticate` challenge, Protected Resource Metadata (RFC 9728), Authorization Server Metadata (RFC 8414), and Dynamic Client Registration (RFC 7591). | Live |
+| PKCE and resource indicators | PKCE (S256) enforced on all authorization flows, with RFC 8707 resource indicators on authorization and token requests. | Live |
+| Silent session renewal | Short-lived access tokens backed by rotating refresh grants with replay protection, so connections renew without re-prompting for login. | Live |
+| Manual client credentials fallback | Enter a client ID and secret for authorization servers that do not offer Dynamic Client Registration. | Live |
+| `application_type` declaration (SEP-837) | Declare native or web application type during Dynamic Client Registration for compatibility with OIDC-backed enterprise authorization servers. | Building |
+| Client ID Metadata Documents (SEP-991) | A single, stable HTTPS client identity for OpenWork that enterprises allowlist once, replacing per-connection registrations and wildcard redirect allowlists. | Building |
+| Issuer-bound credentials (SEP-2352) | Key stored client credentials to the issuing authorization server and re-register automatically when a server's authorization server changes. | Building |
+| Authorization hardening (SEP-2468, SEP-2207) | Validate the `iss` parameter on authorization responses (RFC 9207) and adopt clarified refresh-token scope semantics. | Next |
+| URL-based client IDs in OpenWork Cloud | Accept Client ID Metadata Document identities in the OpenWork Cloud authorization server. | Next |
+
+> Following the spec is what makes OpenWork drop-in compatible with enterprise MCP gateways: paste the gateway URL, sign in with your identity provider, and every downstream system it fronts becomes available.
+
+## Central management
+
+OpenWork Cloud is the control plane for distributing capabilities, applying desktop policies, managing identity and access, and understanding adoption across the organization.
+
+| Capability | What it does | Status |
+| --- | --- | --- |
+| Desktop policies | Control custom providers, the free starter model, workspaces, settings, extensions, built-in tools, and onboarding by organization, team, or member. | Live |
+| Fully managed desktop | A stronger policy mode where your organization decides exactly what the app can do: only approved providers, connections, skills, and tools — nothing else. | Building |
+| Provider spending controls | Set budgets and caps on model spend for managed providers, by organization, team, or member. | Live |
+| AI Gateway in Cursor, Claude Code, and Codex | Members create their own AI Gateway key and point their tool at your organization's approved models. | Live |
+| Smart Model Router | Picks a model for each prompt, set per team. | Live |
+| Organization config export and import | Copy one organization's setup into another. | Live |
+| Members, teams, and roles | Invite people, organize teams, and decide who can manage capabilities and security settings. | Live |
+| Skills and plugin Collections | Publish skills, commands, MCP dependencies, and extensions once, then assign them to the right people and teams. | Live |
+| Anthropic-compatible plugins | Import Claude-compatible plugin and marketplace manifests and normalize their skills, MCPs, commands, and tools into OpenWork extensions. | Live |
+| SAML and OIDC SSO | Connect one or several identity providers and provision organization members when they first sign in. | Live |
+| Usage and adoption telemetry | See active members, sessions, and task outcomes over time using event metadata, never prompts, code, or file contents. | Live |
+| OpenTelemetry-compatible server logs | Send server logs to any OTLP endpoint. | Live |
+| OpenTelemetry coverage | Extend OTLP traces and metrics across OpenWork services and deployment paths. | Building |
+| Admin roles for security and IT | Custom roles for a person or a team, with ready-made Super admin and Billing manager. | Live |
+| SCIM provisioning | Create and remove members from your identity provider. | Live |
+| Session length rules | Set session length, a maximum session length, and admin re-sign-in. | Live |
+| Usage limits for each provider | Cap spend per provider, and test a provider before adding it. | Live |
+| Library usage | See which skills, plugins, and connections get used, and which don't. | Live |
+| Cloud Automations | Scheduled work runs in the cloud while your computer is off and survives restarts. | Live |
+| Rules for what agents can do | Allow, ask first, or block computer use, scripting, folder access, and browser uploads. | Live |
+| Managed install in your own AWS or Google Cloud | Install from OpenWork Cloud and follow health and updates there. Email team@openworklabs.com for access. | Preview |
+
+> Configure policies and access once in OpenWork Cloud. The desktop app and OpenWork Connect apply them for each member and team.
+
+## A workspace that stays on
+
+Hosted workspaces give a person or team a persistent filesystem and a predictable environment in the cloud. Files, dependencies, repository state, and running work remain available after the laptop closes.
+
+| Capability | Status |
+| --- | --- |
+| Persistent hosted workspaces | Building |
+| Reproducible environments | Building |
+| Long-running and background tasks | Building |
+| Scheduled Automations in the cloud | Live |
+| Continue from another surface | Next |
+
+> Start with the desktop app. Leave work running in a hosted workspace. Return from the desktop, Slack, mobile, or another surface.
+
+## OpenWork on every surface
+
+The desktop app remains the richest OpenWork experience. Other surfaces provide focused ways to reach the same capabilities, permissions, workspaces, and history.
+
+| Surface | Status |
+| --- | --- |
+| OpenWork desktop | Live |
+| Existing AI agents through MCP | Live |
+| OpenWork Web — the full workspace in your browser, nothing to install | Live |
+| Slack | Live |
+| Remote computers — run work on your other computers and cloud computers | Live |
+| Microsoft Teams | Building |
+| Share sessions with colleagues | Next |
+| Phone app, starting with MCP Apps | Next |
+| Dispatch from your phone — assign tasks that run on your desktop | Next |
+| Email and messaging | Exploring |
+| Custom organization agents | Exploring |
+
+## Systems, not just conversations
+
+Persistent environments and portable authentication make it possible to turn successful agent work into reliable systems that can run again.
+
+| Capability | Status |
+| --- | --- |
+| Search and execute | Live |
+| Code Mode — authenticated multi-step scripts across your connected tools | Preview |
+| Schedules | Live |
+| Saved Workflows, by name in My Library | Live |
+| GitHub triggers — run a skill in the cloud when a repository event happens, such as a push or a new pull request | Next |
+| Run history and missed-run recovery | Live |
+| Human approvals in the middle of a run | Next |
+
+## Help shape what comes next
+
+Tell us which workflow, workspace, or surface would make the biggest difference to how you work.
+
+[Share feedback](https://openworklabs.com/feedback?source=roadmap)

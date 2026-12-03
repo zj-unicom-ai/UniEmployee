@@ -1,0 +1,137 @@
+{
+  "date": "2026-11-22",
+  "upstream_commit": "209186d8c6",
+  "runtime": {
+    "desktop": "Electron development build",
+    "engine": "OpenCode V2",
+    "default_model": "magpie/codex/gpt-6-luna",
+    "cloud_features_enabled": false
+  },
+  "core_checks": [
+    {
+      "name": "new-chat-without-title",
+      "status": "pass",
+      "result": "首轮回复和流式进度正常"
+    },
+    {
+      "name": "multi-turn-context-and-markdown-table",
+      "status": "pass",
+      "result": "追问记住 UE-1122；Markdown 表格为 HTML table"
+    },
+    {
+      "name": "stop-and-resume",
+      "status": "pass",
+      "result": "中断长任务后同会话可继续"
+    },
+    {
+      "name": "csv-attachment",
+      "status": "pass",
+      "result": "桌面上传 44B CSV 并计算总额 36 元"
+    },
+    {
+      "name": "copy-branch-edit-resend",
+      "status": "pass",
+      "result": "剪贴板校验通过；分支和编辑重发正常"
+    },
+    {
+      "name": "jump-to-latest",
+      "status": "pass",
+      "result": "100 行回复滚回后可跳至底部"
+    },
+    {
+      "name": "session-management",
+      "status": "pass",
+      "result": "重命名、归档、恢复、删除"
+    },
+    {
+      "name": "permission-deny",
+      "status": "pass",
+      "result": "shell 工具被移除且未绕过"
+    },
+    {
+      "name": "model-switch",
+      "status": "pass",
+      "result": "切换至 gpt-5.6-luna 成功；之后恢复默认模型"
+    },
+    {
+      "name": "restart-history-recovery",
+      "status": "pass",
+      "result": "重启后历史保留并能继续追问"
+    },
+    {
+      "name": "builtin-browser",
+      "status": "pass",
+      "result": "example.com 标题和正文读取成功"
+    }
+  ],
+  "skills": [
+    {
+      "name": "domain-modeling",
+      "status": "pass",
+      "verification": "UI 选择并成功生成咖啡店领域模型"
+    },
+    {
+      "name": "frontend-design",
+      "status": "pass",
+      "verification": "生成本地 HTML 产物"
+    },
+    {
+      "name": "xlsx",
+      "status": "pass",
+      "verification": "公式与本地预览正确；合计 36"
+    }
+  ],
+  "settings": {
+    "routes_checked": [
+      "general",
+      "preferences",
+      "permissions",
+      "ai",
+      "appearance",
+      "shortcuts",
+      "computer",
+      "environment",
+      "import",
+      "advanced",
+      "updates",
+      "extensions"
+    ],
+    "status": "pass",
+    "language": "zh-CN",
+    "cloud_library_sections_hidden": true,
+    "environment_auth": {
+      "issue": "renderer 使用 X-UniEmployee-Host-Token，server 原先只接受 X-OpenWork-Host-Token",
+      "fix": "server 同时接受两个请求头，并在转发至引擎前移除两者",
+      "result": "重建并重启后 GET /env 与 GET /env/status 返回 200"
+    },
+    "safe_interactions": [
+      "推理显示开关切换后恢复原值",
+      "模型服务空密钥表单打开后关闭",
+      "快捷键新增表单取消，数量保持 0",
+      "环境变量新增表单取消，未保存变量"
+    ]
+  },
+  "automated_checks": {
+    "app_typecheck": "pass",
+    "server_typecheck": "pass",
+    "i18n_check": "pass",
+    "app_build": "pass",
+    "server_build": "pass",
+    "frontend_regression": {
+      "passed": 131,
+      "failed": 0
+    },
+    "server_host_token_header_test": {
+      "passed": 1,
+      "failed": 0
+    }
+  },
+  "not_tested": [
+    "真实麦克风录音；只检查语音入口",
+    "ask 权限审批卡按钮；本轮验证 deny 规则",
+    "云端登录、组织、分享与远程设备；入口关闭",
+    "正式签名安装包、更新下载与安装",
+    "元景旧凭据解密；本机开发版 safeStorage 无法解密旧凭据"
+  ],
+  "workspace_node": "v24.16.0 (workspace requires >=24.22.1 <25; commands passed with engine warning)"
+}

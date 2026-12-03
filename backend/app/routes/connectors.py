@@ -7,13 +7,29 @@ from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field
+from typing import Any
 
 from app import auth, catalog, runtime
 from app.auth_context import AuthContext
 from app.catalog import resources
 from app.connectors import oauth
+from app.connectors import mcp_runtime
 
 router = APIRouter(prefix="/api/connectors", tags=["connectors"])
+
+
+class PersonalAccessTokenInput(BaseModel):
+    token: str = Field(min_length=1, max_length=4096)
+
+
+class OAuthAppInput(BaseModel):
+    client_id: str = Field(min_length=1, max_length=512)
+    client_secret: str | None = Field(default=None, max_length=4096)
+
+
+class McpToolTestInput(BaseModel):
+    arguments: dict[str, Any] = Field(default_factory=dict)
 
 
 def _connector_oauth_redirect_uri() -> str:
@@ -39,6 +55,10 @@ def _connector_oauth_redirect_uri() -> str:
 
 
 def _visible_oauth_connectors(context: AuthContext) -> dict[str, dict]:
+    # Connector entitlements are now explicitly assignable to a person. Keep
+    # employee-exposed OAuth connectors in this view for existing installations.
+    directly_assigned = set(catalog.assigned_connector_ids(
+        context.user_id, context.tenant_id))
     if context.allows("*"):
         employee_ids = [row["id"] for row in catalog.list_employees_meta()]
     else:
@@ -51,28 +71,315 @@ def _visible_oauth_connectors(context: AuthContext) -> dict[str, dict]:
         employee_name = str(cfg.get("name") or employee_id)
         for connector_id in cfg.get("connectors") or []:
             connector = catalog.get_connector(connector_id)
-            if not connector or not oauth.is_oauth_config(connector.get("config")):
+            if not connector:
+                continue
+            connector_config = connector.get("config") or {}
+            auth_methods = []
+            if oauth.is_oauth_config(connector_config):
+                auth_methods.append("oauth")
+            if connector_config.get("allow_personal_access_token") is True:
+                auth_methods.append("personal_access_token")
+            direct_access = connector_id in directly_assigned
+            if not auth_methods and not direct_access:
                 continue
             item = found.setdefault(connector_id, {
                 "id": connector_id,
                 "name": connector.get("name") or connector_id,
                 "description": connector.get("description") or "",
                 "employees": [],
+                "auth_methods": auth_methods,
+                "oauth_client_required": connector_config.get("oauth_client_required") is True,
+                "direct_access": direct_access,
+                "desktop_available": direct_access and oauth.is_oauth_config(connector_config),
             })
+            item["direct_access"] = item["direct_access"] or direct_access
+            item["desktop_available"] = item["desktop_available"] or (
+                direct_access and oauth.is_oauth_config(connector_config))
             if employee_name not in item["employees"]:
                 item["employees"].append(employee_name)
+    for connector_id in directly_assigned:
+        if connector_id in found:
+            continue
+        connector = catalog.get_connector(connector_id)
+        if not connector:
+            continue
+        connector_config = connector.get("config") or {}
+        auth_methods = []
+        if oauth.is_oauth_config(connector_config):
+            auth_methods.append("oauth")
+        if connector_config.get("allow_personal_access_token") is True:
+            auth_methods.append("personal_access_token")
+        found[connector_id] = {
+            "id": connector_id,
+            "name": connector.get("name") or connector_id,
+            "description": connector.get("description") or "",
+            "employees": [],
+            "auth_methods": auth_methods,
+            "oauth_client_required": connector_config.get("oauth_client_required") is True,
+            "direct_access": True,
+            "desktop_available": oauth.is_oauth_config(connector_config),
+        }
     return found
 
 
 @router.get("")
 async def list_my_connectors(context: AuthContext = Depends(auth.get_auth_context)):
-    """List OAuth connectors exposed by employees assigned to the caller."""
+    """List user-scoped remote MCP connectors exposed by assigned employees."""
     items = []
-    for connector_id, item in _visible_oauth_connectors(context).items():
-        status = oauth.connection_status(connector_id, context.user_id, context.tenant_id)
-        items.append({**item, **status})
+    try:
+        callback_url = _connector_oauth_redirect_uri()
+    except HTTPException:
+        callback_url = None
+    visible = _visible_oauth_connectors(context)
+    credential_ids = set(oauth.credential_connector_ids(context.user_id, context.tenant_id))
+    for connector_id in credential_ids - visible.keys():
+        visible[connector_id] = {
+            "id": connector_id, "name": connector_id,
+            "description": "访问已撤销，仅可移除本账号保存的凭据。",
+            "employees": [], "auth_methods": [], "direct_access": False,
+            "desktop_available": False, "access_revoked": True,
+        }
+    for connector_id, item in visible.items():
+        status = (oauth.connection_status(connector_id, context.user_id, context.tenant_id)
+                  if item["auth_methods"] or connector_id in credential_ids else {
+                      "status": "available", "expires_at": None, "scopes": "",
+                      "connected_at": None, "credential_type": "none",
+                  })
+        client_status = oauth.oauth_client_status(connector_id) if "oauth" in item["auth_methods"] else {}
+        items.append({
+            **item,
+            **status,
+            "has_credentials": connector_id in credential_ids,
+            "oauth_app_configured": client_status.get("configured", False),
+            "oauth_callback_url": callback_url,
+        })
     items.sort(key=lambda item: (item["name"].lower(), item["id"]))
     return {"items": items}
+
+
+@router.get("/desktop")
+async def list_desktop_connectors(context: AuthContext = Depends(auth.get_auth_context)):
+    """List the signed-in member's explicitly assigned OAuth MCP connectors.
+
+    Desktop clients use their UniEmployee bearer session and call the invoke
+    endpoint below. Provider credentials are never returned to the client.
+    """
+    items = []
+    for connector_id in catalog.assigned_connector_ids(context.user_id, context.tenant_id):
+        connector = catalog.get_connector(connector_id)
+        if not connector:
+            continue
+        config = connector.get("config") or {}
+        if not oauth.is_oauth_config(config):
+            continue
+        status = oauth.connection_status(connector_id, context.user_id, context.tenant_id)
+        items.append({
+            "id": connector_id,
+            "name": connector.get("name") or connector_id,
+            "description": connector.get("description") or "",
+            "status": status["status"],
+            "credential_type": status.get("credential_type"),
+            "scopes": status.get("scopes", ""),
+            "connected_at": status.get("connected_at"),
+        })
+    items.sort(key=lambda item: (item["name"].lower(), item["id"]))
+    return {"items": items}
+
+
+@router.post("/{connector_id}/discover")
+async def discover_connector(
+    connector_id: str,
+    admin: dict = Depends(auth.require_admin),
+):
+    """Run the OpenWork-style service-discovery check before OAuth setup."""
+    connector = catalog.get_connector(connector_id)
+    if not connector:
+        raise HTTPException(404, "连接器不存在")
+    try:
+        return await oauth.discover_oauth_service(connector_id)
+    except oauth.OAuthError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.get("/{connector_id}/oauth-app")
+async def get_connector_oauth_app(
+    connector_id: str,
+    admin: dict = Depends(auth.require_admin),
+):
+    connector = catalog.get_connector(connector_id)
+    if not connector:
+        raise HTTPException(404, "连接器不存在")
+    client = oauth.oauth_client_status(connector_id)
+    try:
+        callback_url = _connector_oauth_redirect_uri()
+    except HTTPException:
+        callback_url = None
+    return {**client, "callback_url": callback_url,
+            "oauth_enabled": oauth.is_oauth_config(connector.get("config") or {})}
+
+
+@router.put("/{connector_id}/oauth-app")
+async def save_connector_oauth_app(
+    connector_id: str,
+    body: OAuthAppInput,
+    admin: dict = Depends(auth.require_admin),
+):
+    connector = catalog.get_connector(connector_id)
+    if not connector:
+        raise HTTPException(404, "连接器不存在")
+    try:
+        result = await oauth.configure_oauth_client(
+            connector_id, body.client_id, body.client_secret
+        )
+    except oauth.OAuthError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    try:
+        result["callback_url"] = _connector_oauth_redirect_uri()
+    except HTTPException:
+        result["callback_url"] = None
+    return result
+
+
+@router.post("/{connector_id}/personal-access-token")
+async def connect_personal_access_token(
+    connector_id: str,
+    body: PersonalAccessTokenInput,
+    context: AuthContext = Depends(auth.get_auth_context),
+):
+    if connector_id not in _visible_oauth_connectors(context):
+        raise HTTPException(404, "没有找到当前用户可用的连接器。")
+    connector = catalog.get_connector(connector_id) or {}
+    config = connector.get("config") or {}
+    if config.get("allow_personal_access_token") is not True:
+        raise HTTPException(422, "该连接器不支持 Personal Access Token。")
+    try:
+        _, discovered, policy = await mcp_runtime.connector_tools(
+            connector_id, context.user_id, context.tenant_id,
+            bearer_token=body.token,
+        )
+        tools = mcp_runtime.visible_tools(discovered, policy)
+        if not tools:
+            raise oauth.OAuthError("GitHub MCP 没有返回可用的只读工具。")
+        oauth.store_personal_access_token(
+            connector_id, context.user_id, context.tenant_id, body.token
+        )
+    except oauth.OAuthError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            422,
+            f"GitHub MCP 连接检查失败（{type(exc).__name__}），请确认 Token 有效且允许访问 GitHub MCP。",
+        ) from exc
+    await _invalidate_connector_runtime(connector_id, context.user_id)
+    return {
+        "ok": True,
+        "status": "connected",
+        "credential_type": "github_pat",
+        "tools": [mcp_runtime.tool_summary(tool) for tool in tools],
+    }
+
+
+@router.get("/{connector_id}/tools")
+async def discover_connector_tools(
+    connector_id: str,
+    context: AuthContext = Depends(auth.get_auth_context),
+):
+    if connector_id not in _visible_oauth_connectors(context):
+        raise HTTPException(404, "没有找到当前用户可用的连接器。")
+    status = oauth.connection_status(connector_id, context.user_id, context.tenant_id)
+    if not oauth.runtime_connection_usable(status):
+        raise HTTPException(409, "请先连接该 MCP 服务账号。")
+    try:
+        _, discovered, policy = await mcp_runtime.connector_tools(
+            connector_id, context.user_id, context.tenant_id
+        )
+    except oauth.OAuthError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(502, f"MCP 工具目录读取失败（{type(exc).__name__}）。") from exc
+    tools = mcp_runtime.visible_tools(discovered, policy)
+    return {"count": len(tools), "tools": [mcp_runtime.tool_summary(tool) for tool in tools]}
+
+
+@router.post("/{connector_id}/tools/{tool_name}/test")
+async def test_connector_tool(
+    connector_id: str,
+    tool_name: str,
+    body: McpToolTestInput,
+    context: AuthContext = Depends(auth.get_auth_context),
+):
+    if connector_id not in _visible_oauth_connectors(context):
+        raise HTTPException(404, "没有找到当前用户可用的连接器。")
+    status = oauth.connection_status(connector_id, context.user_id, context.tenant_id)
+    if not oauth.runtime_connection_usable(status):
+        raise HTTPException(409, "请先连接该 MCP 服务账号。")
+    connector = catalog.get_connector(connector_id) or {}
+    config = connector.get("config") or {}
+    try:
+        _, discovered, policy = await mcp_runtime.connector_tools(
+            connector_id, context.user_id, context.tenant_id
+        )
+        tools = mcp_runtime.visible_tools(discovered, policy)
+        tool = next((item for item in tools if item.name == tool_name), None)
+        if tool is None:
+            raise HTTPException(404, "工具不存在或未获连接器策略授权。")
+        metadata = getattr(tool, "metadata", None) or {}
+        if metadata.get("readOnlyHint") is not True:
+            raise HTTPException(403, "工具测试仅开放 MCP 服务标记为只读的工具。")
+        result = await tool.ainvoke(body.arguments)
+    except HTTPException:
+        raise
+    except oauth.OAuthError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(502, f"工具调用失败（{type(exc).__name__}）。") from exc
+    return {"tool": tool_name, "result": mcp_runtime.serialize_tool_result(result)}
+
+
+@router.post("/{connector_id}/tools/{tool_name}/invoke")
+async def invoke_assigned_connector_tool(
+    connector_id: str,
+    tool_name: str,
+    body: McpToolTestInput,
+    context: AuthContext = Depends(auth.get_auth_context),
+):
+    """Invoke a user-assigned MCP tool through the credential-holding server.
+
+    This is the desktop app seam: the caller must hold the user's session,
+    connector assignment and provider credentials stay server-side, and the
+    connector's tool policy is applied before every call.
+    """
+    if not catalog.is_connector_assigned_to_user(
+            connector_id, context.user_id, context.tenant_id):
+        raise HTTPException(404, "没有找到分配给当前用户的连接器。")
+    connector = catalog.get_connector(connector_id)
+    if not connector:
+        raise HTTPException(404, "连接器不存在或已停用。")
+    if not oauth.is_oauth_config(connector.get("config") or {}):
+        raise HTTPException(409, "该连接器尚未支持桌面端远程授权调用。")
+    status = oauth.connection_status(connector_id, context.user_id, context.tenant_id)
+    if not oauth.runtime_connection_usable(status):
+        raise HTTPException(409, "请先在个人连接器页面完成授权。")
+    try:
+        _, discovered, policy = await mcp_runtime.connector_tools(
+            connector_id, context.user_id, context.tenant_id)
+        tools = mcp_runtime.visible_tools(discovered, policy)
+        tool = next((item for item in tools if item.name == tool_name), None)
+        if tool is None:
+            raise HTTPException(404, "工具不存在或未获连接器策略授权。")
+        result = await tool.ainvoke(body.arguments)
+    except HTTPException:
+        raise
+    except oauth.OAuthError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(502, f"工具调用失败（{type(exc).__name__}）。") from exc
+    return {
+        "connector_id": connector_id,
+        "tool": tool_name,
+        "result": mcp_runtime.serialize_tool_result(result, max_chars=None),
+        "is_error": False,
+    }
 
 
 @router.post("/{connector_id}/oauth/start")
@@ -104,8 +411,7 @@ async def disconnect_connector_oauth(
     connector_id: str,
     context: AuthContext = Depends(auth.get_auth_context),
 ):
-    if connector_id not in _visible_oauth_connectors(context):
-        raise HTTPException(404, "没有找到当前用户可用的 OAuth 连接器。")
+    # Deletion is scoped by credential ownership, independent of current grants.
     removed = oauth.disconnect(connector_id, context.user_id, context.tenant_id)
     if removed:
         await _invalidate_connector_runtime(connector_id, context.user_id)

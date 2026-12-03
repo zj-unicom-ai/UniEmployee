@@ -1,0 +1,10 @@
+extends: ./electron-builder.base.yml
+appId: com.uniemployee.desktop
+productName: UniEmployee
+protocols:
+  - name: UniEmployee
+    schemes:
+      - uniemployee
+linux:
+  executableName: uniemployee
+artifactName: uniemployee-${os}-${arch}-${version}.${ext}

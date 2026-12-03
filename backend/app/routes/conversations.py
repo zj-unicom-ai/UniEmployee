@@ -47,6 +47,26 @@ async def list_employee_skills(emp_id: str, context=Depends(auth.get_auth_contex
             for s in skill_snapshot(emp_id, context.user_id)]
 
 
+@router.get("/employees/{emp_id}/assistant-context")
+async def employee_assistant_context(emp_id: str, context=Depends(auth.get_auth_context)):
+    """Return the assigned employee guidance needed by the desktop chat runtime."""
+    _ensure_employee_access(context, emp_id)
+    cfg = catalog.get_effective_config(context.user_id, emp_id)
+    if not cfg:
+        raise HTTPException(404, "数字员工不存在")
+    from app.skill_runtime import skill_snapshot
+    skills = skill_snapshot(emp_id, context.user_id)
+    return {
+        "employee_id": emp_id,
+        "name": cfg.get("name") or emp_id,
+        "role": cfg.get("role") or "",
+        "persona": cfg.get("persona") or "",
+        "skills": [{"id": s["id"], "name": s["name"], "title": s["title"],
+                    "description": s["description"], "content": s["text"]}
+                   for s in skills],
+    }
+
+
 @router.get("/employees/{emp_id}/quick-prompts")
 async def list_employee_quick_prompts(emp_id: str, context=Depends(auth.get_auth_context)):
     _ensure_employee_access(context, emp_id)

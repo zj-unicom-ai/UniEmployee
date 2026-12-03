@@ -1,0 +1,30 @@
+{
+  "name": "@openwork/test-evidence",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "test-evidence-judge": "./bin/test-evidence-judge.mjs",
+    "test-evidence-design-review": "./bin/test-evidence-design-review.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "development": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./vitest": {
+      "types": "./src/vitest.ts",
+      "development": "./src/vitest.ts",
+      "default": "./src/vitest.ts"
+    }
+  },
+  "dependencies": {
+    "@openwork/cdp": "workspace:*",
+    "@openwork/design-review": "workspace:*",
+    "@openwork/world-freestyle": "link:../../../packages/world-freestyle",
+    "@openwork/env": "workspace:*",
+    "@openwork/timeline": "workspace:*",
+    "@openwork/evidence-provider": "link:../../../packages/evidence-provider"
+  }
+}

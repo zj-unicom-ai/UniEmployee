@@ -1,0 +1,118 @@
+{
+  "review_version": "codex-local-document-review-v2",
+  "llm_called": false,
+  "confirmed_false_positives_soft_deleted": [
+    {
+      "document_id": "md_0f3498ccd4f2419abee221d4ae1c3492",
+      "observation_id": "mro_01121387182344c996429881816895eb",
+      "title": "Panache — RTS Belle Époque pour mobile"
+    },
+    {
+      "document_id": "md_576ad003f98c473aa66a293c472540bb",
+      "observation_id": "mro_01c9dd822efd496faafb5e8235871f2b",
+      "title": "Tool: Seam Cutter"
+    },
+    {
+      "document_id": "md_74862077763142cfad21fa7cd6b7c0f7",
+      "observation_id": "mro_17af46bea7f3409bb9d33bbf2d7c4185",
+      "title": "Inline rendering with document​.currentScript"
+    },
+    {
+      "document_id": "md_9da2b632229c452faa2cbcf0dbfb3a3a",
+      "observation_id": "mro_39d28526f7094d51bc4fc924a735ae78",
+      "title": "Research: webframe: evaluated as a scraper and a sandbox"
+    },
+    {
+      "document_id": "md_f6af6aebec564d91af67527df123fd26",
+      "observation_id": "mro_ba39ac81b4674525aa134293ea44c67e",
+      "title": "DE STAAT - FREEDOM (Official Music Video)"
+    }
+  ],
+  "reclassified_observations": [
+    {
+      "document_id": "md_5affe36a430e44bf974500013e597976",
+      "observation_id": "mro_8dcfd31d0fa74b57be80accb5db3ed0e",
+      "title": "Write your own training loop — without managing GPUs — with Amazon SageMaker training session APIs | Artificial Intelligence",
+      "topic_id": "ai-frontier",
+      "category_id": "compute-infrastructure"
+    },
+    {
+      "document_id": "md_cb059c8d581f4c0b9b7fb23b7e9608c6",
+      "observation_id": "mro_2c5b8970dd6e4eaa899ccbb90bef044c",
+      "title": "How Block is building AI-powered security with OpenAI technology",
+      "topic_id": "ai-frontier",
+      "category_id": "ai-applications"
+    },
+    {
+      "document_id": "md_c485ba7a6e144387b439457e90aa6048",
+      "observation_id": "mro_be3e823f8aba4ecbb603004a85d368cc",
+      "title": "A quote from Jason Koebler",
+      "topic_id": "ai-frontier",
+      "category_id": "ai-applications"
+    },
+    {
+      "document_id": "md_ed3f51cd0d5a417baa631ec441beb692",
+      "observation_id": "mro_011584b2726b413283e9054bfa4818e8",
+      "title": "Release: battledrones v14: Compass Rose, a four player map",
+      "topic_id": "ai-frontier",
+      "category_id": "ai-applications"
+    },
+    {
+      "document_id": "md_80d925f94b9842989cb7b764c9641a98",
+      "observation_id": "mro_9bf76ea5b51e4d0f9a81c7a401eb0ab3",
+      "title": "Introducing Kimi K3.1 Pro",
+      "topic_id": "ai-frontier",
+      "category_id": "foundation-models"
+    },
+    {
+      "document_id": "md_01dfb7d1a9d249f7991a3549d901f020",
+      "observation_id": "mro_b3b88c8b33c64b58a7e91dea42d05167",
+      "title": "Battle Drones—a vibe coded RTS with audio-based multiplayer",
+      "topic_id": "ai-frontier",
+      "category_id": "ai-applications"
+    },
+    {
+      "document_id": "md_d6dc6e7467f443fdac41e9c30668f51a",
+      "observation_id": "mro_5f1a5912146b495fbad0ed42ba8dc8d3",
+      "title": "web-edit 0.1a2",
+      "topic_id": "ai-frontier",
+      "category_id": "ai-applications"
+    },
+    {
+      "document_id": "md_3e25c301bbb7487bbcb691d49335b0b2",
+      "observation_id": "mro_e90e239eaca44e668a6aa89aeb965f53",
+      "title": "LaTeX renderer",
+      "topic_id": "ai-frontier",
+      "category_id": "ai-agents"
+    },
+    {
+      "document_id": "md_327df81c45534b8884f88ec4568eda6b",
+      "observation_id": "mro_305c7ccad3c646c594738aa41268095a",
+      "title": "Redesigning source control at Anthropic",
+      "topic_id": "ai-frontier",
+      "category_id": "ai-agents"
+    },
+    {
+      "document_id": "md_7bd00860d4984ce39149aac643ba5a29",
+      "observation_id": "mro_c3a9dde333e042d7b2739d700a44bdb4",
+      "title": "When chat is the wrong UI - The GitHub Blog",
+      "topic_id": "ai-frontier",
+      "category_id": "ai-applications"
+    },
+    {
+      "document_id": "md_d411994b2fd743229b0c2dd4173d3ae0",
+      "observation_id": "mro_08e68cc65bfb4e2bb542b7a67b0d3e80",
+      "title": "A quote from Terk Terkowitz",
+      "topic_id": "ai-frontier",
+      "category_id": "ai-applications"
+    },
+    {
+      "document_id": "md_4b18fd2084a24a699bc82aca5a0550a8",
+      "observation_id": "mro_ea195c7b01b24b2d816c7a9e38031040",
+      "title": "[2610.36824] Who Knows What - and What Does It Support? Perspective-Bounded Evidence Calibration for Multimodal Theory of Mind",
+      "topic_id": "ai-frontier",
+      "category_id": "multimodal-ai"
+    }
+  ],
+  "errors": []
+}

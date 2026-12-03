@@ -90,17 +90,37 @@
         </div>
       </n-tab-pane>
 
-      <!-- 连接器 -->
-      <n-tab-pane name="connectors" tab="连接器">
-        <div class="res-toolbar"><span class="res-title">连接器（{{ catalog.connectors?.length || 0 }}）</span><n-button v-if="isAdmin" size="small" type="primary" @click="openModal('connectors')">+ 新建连接器</n-button></div>
-        <div class="card-grid">
-          <div v-for="it in (catalog.connectors || [])" :key="it.id" class="res-card tech-card">
-            <div class="card-name">{{ it.name }}</div>
-            <div class="card-id">{{ it.id }}</div>
-            <div class="card-desc">{{ it.description }}</div>
-            <div class="card-acts"><n-button v-if="isAdmin" size="tiny" quaternary @click="openModal('connectors', it)">编辑</n-button><n-button v-if="isAdmin" size="tiny" quaternary type="error" @click="delItem('connectors', it.id)">删除</n-button></div>
-          </div>
+      <!-- 连接器（管理员） -->
+      <n-tab-pane v-if="isAdmin" name="connectors" tab="连接器">
+        <div class="res-toolbar">
+          <span class="res-title">连接器（{{ connectors.length }}）</span>
+          <n-input v-model:value="connectorFilter" clearable size="small" placeholder="按名称筛选" style="width:190px" />
+          <n-button secondary :loading="connectorLoading" @click="loadConnectors">刷新</n-button>
+          <n-button type="primary" size="small" @click="openPresetGallery">从目录添加</n-button>
+          <n-button size="small" @click="openRemoteMcpModal">自定义添加</n-button>
         </div>
+        <p class="connector-help">添加远程 MCP 后，可把它分配给指定用户。每位用户分别授权自己的服务账号。</p>
+        <div v-if="filteredConnectors.length" class="connector-list">
+          <article v-for="item in filteredConnectors" :key="item.id" class="connector-row-admin">
+            <div class="connector-mark-sm">{{ item.name.slice(0,1).toUpperCase() }}</div>
+            <div class="connector-info">
+              <strong>{{ item.name }}</strong>
+              <n-tag size="small" :type="item.setupType || 'default'">{{ item.setupLabel || '配置状态待检查' }}</n-tag>
+              <span class="connector-id">{{ item.id }}</span>
+              <span v-if="item.description" class="connector-desc-sm">{{ item.description }}</span>
+            </div>
+            <div class="connector-acts">
+              <n-button size="tiny" secondary @click="openConnectorAssignments(item)">分配成员</n-button>
+              <n-button size="tiny" secondary @click="openEditConnector(item)">编辑</n-button>
+              <n-button size="tiny" quaternary type="error" @click="removeConnector(item)">删除</n-button>
+            </div>
+          </article>
+        </div>
+        <n-empty v-else-if="!connectorLoading" description="还没有连接器">
+          <template #extra>
+            <n-button type="primary" size="small" @click="openRemoteMcpModal">添加一个</n-button>
+          </template>
+        </n-empty>
       </n-tab-pane>
     </n-tabs>
 
@@ -143,7 +163,6 @@
           </n-alert>
         </n-form-item>
         <n-form-item v-if="modalType === 'sops'" label="内容"><n-input v-model:value="modalForm.content" type="textarea" :rows="8" /></n-form-item>
-        <n-form-item v-if="modalType === 'connectors'" label="配置 JSON"><n-input v-model:value="modalForm.config" type="textarea" :rows="6" placeholder='{"transport":"stdio","command":"...","args":[...]} 或 {"transport":"http","url":"https://.../mcp","auth_type":"oauth2","oauth_scopes":"..."}' /></n-form-item>
 
       </n-form>
       <template #footer>
@@ -152,6 +171,67 @@
           <n-button type="primary" @click="saveItem">保存</n-button>
         </n-space>
       </template>
+    </n-modal>
+
+    <!-- 预置连接器目录 -->
+    <n-modal v-model:show="presetGalleryShow" preset="card" title="从目录添加连接器" style="width:680px;max-width:92vw">
+      <n-spin :show="presetLoading">
+        <div class="preset-list">
+          <article v-for="preset in presets" :key="preset.id" class="preset-row">
+            <div class="preset-mark">{{ preset.name.slice(0,1).toUpperCase() }}</div>
+            <div class="preset-info">
+              <strong>{{ preset.name }}</strong>
+              <span>{{ preset.description }}</span>
+            </div>
+            <n-button
+              size="small"
+              :type="preset.already_added ? 'default' : 'primary'"
+              :disabled="preset.already_added"
+              :loading="addingPresetId === preset.id"
+              @click="addPreset(preset)"
+            >{{ preset.already_added ? '已添加' : '添加' }}</n-button>
+          </article>
+        </div>
+      </n-spin>
+      <template #footer><n-button @click="presetGalleryShow = false">关闭</n-button></template>
+    </n-modal>
+
+    <!-- 添加远程 MCP -->
+    <n-modal v-model:show="remoteMcpModalShow" preset="card" title="添加远程 MCP" style="width:560px;max-width:92vw">
+      <n-form label-placement="top" size="small">
+        <n-form-item label="连接器名称"><n-input v-model:value="remoteMcpForm.name" placeholder="例如 Notion、Linear 或内部知识库" /></n-form-item>
+        <n-form-item label="MCP 地址"><n-input v-model:value="remoteMcpForm.url" placeholder="https://mcp.example.com/mcp" /></n-form-item>
+        <n-form-item label="说明"><n-input v-model:value="remoteMcpForm.description" type="textarea" :rows="2" /></n-form-item>
+        <n-alert type="info" :show-icon="false">此连接器使用 OAuth 2.0，由每位用户分别登录。初始策略只开放只读工具；保存后再分配给指定成员。</n-alert>
+      </n-form>
+      <template #footer><n-space><n-button @click="remoteMcpModalShow = false">取消</n-button><n-button type="primary" :loading="remoteMcpSaving" @click="saveRemoteMcp">添加</n-button></n-space></template>
+    </n-modal>
+
+    <!-- 编辑连接器 -->
+    <n-modal v-model:show="editConnectorShow" preset="card" title="编辑连接器" style="width:620px;max-width:92vw">
+      <n-form label-placement="left" :label-width="80" size="small">
+        <n-form-item label="名称"><n-input v-model:value="editConnectorForm.name" /></n-form-item>
+        <n-form-item label="描述"><n-input v-model:value="editConnectorForm.description" type="textarea" :rows="2" /></n-form-item>
+        <n-form-item label="配置 JSON"><n-input v-model:value="editConnectorForm.config" type="textarea" :rows="6" placeholder='{"transport":"http","url":"https://.../mcp","auth_type":"oauth2"}' /></n-form-item>
+      </n-form>
+      <template #footer><n-space><n-button @click="editConnectorShow = false">取消</n-button><n-button type="primary" @click="saveEditConnector">保存</n-button></n-space></template>
+    </n-modal>
+
+    <!-- 分配成员 -->
+    <n-modal v-model:show="assignmentModalShow" preset="card" :title="`分配连接器 · ${assignmentTarget?.name || ''}`" style="width:560px;max-width:92vw">
+      <p class="connector-help">勾选的用户可以在「连接器」页绑定自己的服务账号并调用。</p>
+      <n-spin :show="assignmentLoading">
+        <div v-if="assignmentUsers.length" class="assignment-list">
+          <div v-for="user in assignmentUsers" :key="user.id" class="assignment-item">
+            <n-checkbox v-model:checked="user.granted" :disabled="user.status !== 'active' && !user.granted">
+              <span class="assign-name">{{ user.username }}</span>
+              <span class="assign-id">{{ user.org_name || '未设置部门' }}{{ user.status === 'active' ? '' : ' · 已停用' }}</span>
+            </n-checkbox>
+          </div>
+        </div>
+        <n-empty v-else description="当前租户没有可分配的启用用户" />
+      </n-spin>
+      <template #footer><n-space><n-button @click="assignmentModalShow = false">取消</n-button><n-button type="primary" :disabled="assignmentLoading" :loading="assignmentSaving" @click="saveAssignments">保存分配</n-button></n-space></template>
     </n-modal>
 
     <!-- 查看技能详情弹窗 -->
@@ -177,6 +257,7 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { useMessage, useDialog } from 'naive-ui'
 import { useAuthStore } from '../stores/auth.js'
 import api from '../api.js'
@@ -185,6 +266,7 @@ defineOptions({ name: 'ResourcesView' })
 
 const message = useMessage()
 const dialog = useDialog()
+const route = useRoute()
 const auth = useAuthStore()
 const isAdmin = computed(() => auth.isAdmin)
 
@@ -208,9 +290,8 @@ const ragflowOptions = computed(() => (ragflowDatasets.value || []).map(d => ({
   value: d.id,
   document_count: d.document_count,
 })))
-
 const modalTitleMap = {
-  skills: '技能', tools: '工具', sops: 'SOP', connectors: '连接器', kbs: '知识库',
+  skills: '技能', tools: '工具', sops: 'SOP', kbs: '知识库',
 }
 const modalTitle = ref('')
 
@@ -269,10 +350,7 @@ async function openModal(type, item = null) {
     modalForm.ragflow_dataset_id = item.ragflow_dataset_id || ''
     modalForm.content = item.content || ''
     modalForm.needsApproval = !!item.needs_approval
-    // 连接器列表不含 config，编辑时需单独拉详情回填
-    if (type === 'connectors') { fillConnectorConfig(item); } else {
-      modalForm.config = typeof item.config === 'string' ? item.config : JSON.stringify(item.config, null, 2)
-    }
+    modalForm.config = typeof item.config === 'string' ? item.config : JSON.stringify(item.config, null, 2)
     modalForm.title = item.title || ''
     modalForm.keywords = Array.isArray(item.keywords) ? item.keywords.join(', ') : (item.keywords || '')
   }
@@ -284,16 +362,6 @@ async function openModal(type, item = null) {
     } catch {}
   }
   modalShow.value = true
-}
-
-async function fillConnectorConfig(conn) {
-  try {
-    const { data } = await api.get(`/admin/connectors/${conn.id}`)
-    const cfg = data.config
-    modalForm.config = typeof cfg === 'string' ? cfg : JSON.stringify(cfg ?? {}, null, 2)
-  } catch {
-    modalForm.config = ''
-  }
 }
 
 async function saveItem() {
@@ -350,7 +418,6 @@ async function saveItem() {
   const base = type === 'kbs' ? `/admin/knowledge-bases` : `/admin/${type}`
   const payload = { ...modalForm }
   delete payload.needsApproval // 仅工具编辑弹窗使用的本地状态
-  if (type === 'connectors' && payload.config) { try { payload.config = JSON.parse(payload.config) } catch { message.error('配置 JSON 格式错误'); return } }
   try {
     if (isEdit) {
       await api.put(`${base}/${editing.value.id}`, payload)
@@ -378,8 +445,154 @@ function delItem(type, id) {
   })
 }
 
+
+// ---- 连接器管理（admin only）----
+const connectors = ref([])
+const connectorLoading = ref(false)
+const connectorFilter = ref('')
+const filteredConnectors = computed(() => {
+  const q = connectorFilter.value.trim().toLowerCase()
+  return connectors.value.filter(c => !q || `${c.name} ${c.id} ${c.description}`.toLowerCase().includes(q))
+})
+
+const remoteMcpModalShow = ref(false)
+const remoteMcpSaving = ref(false)
+const remoteMcpForm = reactive({ name: '', url: '', description: '' })
+
+const editConnectorShow = ref(false)
+const editConnectorTarget = ref(null)
+const editConnectorForm = reactive({ name: '', description: '', config: '' })
+
+const assignmentModalShow = ref(false)
+const assignmentLoading = ref(false)
+const assignmentSaving = ref(false)
+const assignmentTarget = ref(null)
+const assignmentUsers = ref([])
+
+async function loadConnectors() {
+  if (!auth.isAdmin) return
+  connectorLoading.value = true
+  try {
+    const { data } = await api.get('/admin/catalog')
+    connectors.value = await Promise.all((data.connectors || []).map(async item => {
+      try {
+        const { data: setup } = await api.get(`/connectors/${encodeURIComponent(item.id)}/oauth-app`)
+        const missing = []
+        if (setup.oauth_enabled && !setup.callback_url) missing.push('回调地址')
+        if (setup.oauth_enabled && !setup.configured) missing.push('OAuth App')
+        return { ...item, setupType: missing.length ? 'warning' : 'info',
+          setupLabel: !setup.oauth_enabled ? '无需个人 OAuth' : missing.length ? `待配置：${missing.join('、')}` : '可发起授权（未验证连通性）' }
+      } catch {
+        return { ...item, setupType: 'warning', setupLabel: '配置状态读取失败' }
+      }
+    }))
+  } catch (error) {
+    message.error(error.response?.data?.detail || '连接器列表读取失败')
+  } finally { connectorLoading.value = false }
+}
+
+const presetGalleryShow = ref(false)
+const presetLoading = ref(false)
+const presets = ref([])
+const addingPresetId = ref('')
+
+async function openPresetGallery() {
+  presetGalleryShow.value = true
+  presetLoading.value = true
+  try {
+    const { data } = await api.get('/admin/connector-presets')
+    presets.value = data.presets || []
+  } catch (e) {
+    message.error('目录读取失败：' + (e.response?.data?.detail || e.message))
+  } finally {
+    presetLoading.value = false
+  }
+}
+
+async function addPreset(preset) {
+  addingPresetId.value = preset.id
+  try {
+    await api.post(`/admin/connector-presets/${encodeURIComponent(preset.id)}/add`)
+    message.success(`已添加 ${preset.name}；现在可以分配给成员`)
+    preset.already_added = true
+    await loadConnectors()
+  } catch (e) {
+    message.error('添加失败：' + (e.response?.data?.detail || e.message))
+  } finally {
+    addingPresetId.value = ''
+  }
+}
+
+function openRemoteMcpModal() {
+  Object.assign(remoteMcpForm, { name: '', url: '', description: '' })
+  remoteMcpModalShow.value = true
+}
+
+async function saveRemoteMcp() {
+  const name = remoteMcpForm.name.trim()
+  const url = remoteMcpForm.url.trim()
+  if (!name || !url) { message.warning('请填写名称和地址'); return }
+  try { if (new URL(url).protocol !== 'https:') { message.error('地址必须使用 HTTPS'); return } } catch { message.error('地址格式无效'); return }
+  remoteMcpSaving.value = true
+  try {
+    await api.post('/admin/connectors', { name, description: remoteMcpForm.description.trim(), config: { transport: 'http', url, auth_type: 'oauth2', tool_policy: { mode: 'read_only' } } })
+    message.success('已添加；现在可以分配给成员')
+    remoteMcpModalShow.value = false
+    await loadConnectors()
+  } catch (e) { message.error('添加失败：' + (e.response?.data?.detail || e.message)) } finally { remoteMcpSaving.value = false }
+}
+
+async function openEditConnector(item) {
+  editConnectorTarget.value = item
+  editConnectorForm.name = item.name || ''
+  editConnectorForm.description = item.description || ''
+  try {
+    const { data } = await api.get(`/admin/connectors/${encodeURIComponent(item.id)}`)
+    editConnectorForm.config = typeof data.config === 'string' ? data.config : JSON.stringify(data.config ?? {}, null, 2)
+  } catch { editConnectorForm.config = '' }
+  editConnectorShow.value = true
+}
+
+async function saveEditConnector() {
+  if (!editConnectorTarget.value) return
+  let config
+  try { config = editConnectorForm.config ? JSON.parse(editConnectorForm.config) : {} } catch { message.error('配置 JSON 格式错误'); return }
+  try {
+    await api.put(`/admin/connectors/${encodeURIComponent(editConnectorTarget.value.id)}`, { name: editConnectorForm.name, description: editConnectorForm.description, config })
+    message.success('已更新'); editConnectorShow.value = false; await loadConnectors()
+  } catch (e) { message.error('保存失败：' + (e.response?.data?.detail || e.message)) }
+}
+
+async function removeConnector(item) {
+  if (!window.confirm(`删除连接器"${item.name}"？已分配给成员的授权也会被清除。`)) return
+  try { await api.delete(`/admin/connectors/${encodeURIComponent(item.id)}`); message.success('已删除'); await loadConnectors() }
+  catch (e) { message.error('删除失败：' + (e.response?.data?.detail || e.message)) }
+}
+
+async function openConnectorAssignments(connector) {
+  assignmentTarget.value = connector; assignmentModalShow.value = true; assignmentLoading.value = true; assignmentUsers.value = []
+  try {
+    const [{ data: allUsers }, { data: assigned }] = await Promise.all([api.get('/admin/users'), api.get(`/admin/connectors/${encodeURIComponent(connector.id)}/assignments`)])
+    const tenantId = String(auth.user?.tenant_id || 'default')
+    const granted = new Set(assigned.user_ids || [])
+    assignmentUsers.value = (allUsers || []).filter(u => String(u.tenant_id || 'default') === tenantId).map(u => ({ ...u, granted: granted.has(u.id) }))
+  } catch (e) { assignmentModalShow.value = false; message.error('读取分配失败：' + (e.response?.data?.detail || e.message)) } finally { assignmentLoading.value = false }
+}
+
+async function saveAssignments() {
+  if (!assignmentTarget.value) return
+  assignmentSaving.value = true
+  try {
+    const user_ids = assignmentUsers.value.filter(u => u.granted).map(u => u.id)
+    await api.put(`/admin/connectors/${encodeURIComponent(assignmentTarget.value.id)}/assignments`, { user_ids })
+    message.success(`已分配给 ${user_ids.length} 位用户`); assignmentModalShow.value = false
+  } catch (e) { message.error('保存失败：' + (e.response?.data?.detail || e.message)) } finally { assignmentSaving.value = false }
+}
+
 onMounted(() => {
+  if (route.query.tab) activeTab.value = String(route.query.tab)
   loadCatalog()
+  loadConnectors()
   loadRagflowDatasets()
 })
 </script>
@@ -415,4 +628,23 @@ onMounted(() => {
 .skill-detail-content { font-size: 13px; color: #0f172a; line-height: 1.7; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; white-space: pre-wrap; word-break: break-word; max-height: 480px; overflow: auto; }
 
 .res-empty { padding: 40px; text-align: center; color: #94a3b8; font-size: 13px; }
+.connector-list { border-top: 1px solid #e7ebf0; }
+.connector-row-admin { display: grid; grid-template-columns: 36px minmax(0,1fr) auto; align-items: center; gap: 12px; min-height: 64px; padding: 10px 4px; border-bottom: 1px solid #e7ebf0; }
+.connector-mark-sm { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid #e1e7ee; border-radius: 10px; background: #fff; color: #20364d; font-size: 15px; font-weight: 700; flex-shrink: 0; }
+.connector-info { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.connector-info strong { color: #102238; font-size: 14px; font-weight: 650; }
+.connector-id { color: #9aa6b2; font-size: 11px; }
+.connector-desc-sm { color: #8795a5; font-size: 12px; }
+.connector-acts { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+.connector-help { margin: -6px 0 14px; color: #64748b; font-size: 12px; line-height: 1.6; }
+.assignment-list { max-height: 400px; overflow: auto; border-top: 1px solid #e8edf3; }
+.assignment-item { padding: 10px 4px; border-bottom: 1px solid #e8edf3; }
+.assign-name { display: inline-block; min-width: 150px; color: #172033; font-weight: 600; }
+.assign-id { color: #94a3b8; font-size: 12px; }
+.preset-list { max-height: 480px; overflow: auto; }
+.preset-row { display: grid; grid-template-columns: 36px minmax(0,1fr) auto; align-items: center; gap: 12px; padding: 10px 4px; border-bottom: 1px solid #edf0f3; }
+.preset-mark { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid #e1e7ee; border-radius: 10px; background: #fff; color: #20364d; font-size: 15px; font-weight: 700; flex-shrink: 0; }
+.preset-info { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.preset-info strong { color: #102238; font-size: 14px; font-weight: 650; }
+.preset-info span { color: #8795a5; font-size: 12px; }
 </style>

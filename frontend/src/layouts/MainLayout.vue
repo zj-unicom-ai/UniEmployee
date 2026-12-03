@@ -102,7 +102,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', collapseNavOnNarrowSc
 // 避免父项一直占空间。包含父项 key 和所有子项 key。
 const SETTINGS_GROUP_KEYS = [
   'settings', 'guard-words', 'guard-tools',
-  'im', 'model-manager', 'audit-logs',
+  'im', 'model-manager', 'audit-logs', 'users', 'ontology', 'automation', 'evaluation',
 ]
 // 默认收起；切到系统设置子项时由 onMenuSelect 展开
 const expandedKeys = ref([])
@@ -119,15 +119,12 @@ const mainNavOptions = [
   { label: '产物工作区', key: 'artifacts', icon: iconEl('<path d="M7 3h7l5 5v13H7a2 2 0 01-2-2V5a2 2 0 012-2z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 3v5h5M9 13h6M9 17h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>') },
   { label: '会话历史', key: 'history', icon: iconEl('<path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>') },
   { label: '资源中心', key: 'resources', icon: iconEl('<path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>') },
-  { label: '我的连接器', key: 'my-connectors', icon: iconEl('<path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.72-1.71" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>') },
+  { label: '连接器', key: 'my-connectors', icon: iconEl('<path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.72-1.71" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>') },
+  { label: 'MCP 网关', key: 'mcp-gateway', icon: iconEl('<path d="M12 3v3m0 12v3M5.6 5.6l2.1 2.1m8.6 8.6l2.1 2.1M3 12h3m12 0h3M5.6 18.4l2.1-2.1m8.6-8.6l2.1-2.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.2" stroke="currentColor" stroke-width="1.5"/>') },
 ]
 
 const adminOnlyNavOptions = [
-  { label: '业务本体', key: 'ontology', icon: iconEl('<path d="M20 6a3 3 0 11-4 2.83L14.35 10a3 3 0 010 3.77L15 14.4A3 3 0 1121 13a3 3 0 01-3 3 2.87 2.87 0 01-1.23-.28L15.2 17.6a3 3 0 11-1.7 1.1 2.9 2.9 0 01-.13-.43L12.4 19a3 3 0 11-1.8-2.4 2.8 2.8 0 01.1-.26L8.83 15A3 3 0 115 12a3 3 0 012-2.8l-.57-1.6a3 3 0 111.4-1L15.2 7.4a2.9 2.9 0 01.28-1.2L14 4.73A3 3 0 1120 6z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>') },
-  { label: '自动任务', key: 'automation', icon: iconEl('<path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M19.07 4.93l-1.41 1.41M6.34 17.66l-1.41 1.41" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>') },
   { label: '员工管理', key: 'admin', icon: iconEl('<path d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>') },
-  { label: '用户管理', key: 'users', icon: iconEl('<path d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>') },
-  { label: '运行评估', key: 'evaluation', icon: iconEl('<path d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>') },
 ]
 
 const bottomNavOptions = [
@@ -143,6 +140,10 @@ const settingsNavOptions = [
       { label: '安全护栏', key: 'guard-words' },
       { label: 'IM 频道', key: 'im' },
       { label: '模型管理', key: 'model-manager' },
+      { label: '用户管理', key: 'users' },
+      { label: '业务本体', key: 'ontology' },
+      { label: '自动任务', key: 'automation' },
+      { label: '运行评估', key: 'evaluation' },
       { label: '审计日志', key: 'audit-logs' },
     ],
   },
@@ -150,11 +151,11 @@ const settingsNavOptions = [
 
 const pageTitleMap = {
   home: '平台首页', chat: '对话工作台', artifacts: '产物工作区', history: '会话历史',
-  trace: '执行过程', resources: '资源中心', 'my-connectors': '我的连接器',
-  admin: '员工管理', users: '用户管理', 'change-password': '修改密码',
-  im: 'IM 频道', ontology: '业务本体', cases: '案例', 'case-detail': '案例详情',
-  automation: '自动任务',
-  evaluation: '运行评估', profile: '个人档案',
+  trace: '执行过程', resources: '资源中心', 'my-connectors': '连接器', 'mcp-gateway': 'MCP 网关',
+  admin: '员工管理', users: '系统设置 · 用户管理', 'change-password': '修改密码',
+
+  automation: '系统设置 · 自动任务',
+  evaluation: '系统设置 · 运行评估', profile: '个人档案',
   settings: '系统设置',
   'guard-words': '系统设置 · 安全护栏', 'guard-tools': '系统设置 · 安全护栏',
   'model-manager': '系统设置 · 模型管理',
@@ -189,6 +190,7 @@ const menuOptions = computed(() => {
   }
   items.push(mainNavOptions.find(x => x.key === 'resources'))
   items.push(mainNavOptions.find(x => x.key === 'my-connectors'))
+  items.push(mainNavOptions.find(x => x.key === 'mcp-gateway'))
   if (auth.isAdmin) {
     items.push(...adminOnlyNavOptions.filter(x => x.key !== 'admin'))
   }

@@ -1,0 +1,10 @@
+extends: electron-builder.yml
+appId: com.uniemployee.desktop.demo.consumer
+productName: UniEmployee Demo B
+protocols: []
+directories:
+  output: dist-electron-demo-b
+mac:
+  identity: null
+  target:
+    - dir

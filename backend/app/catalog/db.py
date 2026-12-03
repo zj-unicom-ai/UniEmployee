@@ -71,6 +71,12 @@ def init():
     CREATE TABLE IF NOT EXISTS employee_kbs(employee_id TEXT, kb_id TEXT, PRIMARY KEY(employee_id, kb_id));
     CREATE TABLE IF NOT EXISTS employee_sops(employee_id TEXT, sop_id TEXT, PRIMARY KEY(employee_id, sop_id));
     CREATE TABLE IF NOT EXISTS employee_connectors(employee_id TEXT, connector_id TEXT, PRIMARY KEY(employee_id, connector_id));
+    CREATE TABLE IF NOT EXISTS user_connector_assignments(
+      tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, connector_id TEXT NOT NULL,
+      granted_by TEXT, created_at TEXT NOT NULL,
+      PRIMARY KEY(tenant_id, user_id, connector_id));
+    CREATE INDEX IF NOT EXISTS idx_user_connector_assignments_connector
+      ON user_connector_assignments(tenant_id, connector_id);
     CREATE TABLE IF NOT EXISTS connector_oauth_clients(
       connector_id TEXT PRIMARY KEY, issuer TEXT NOT NULL, resource TEXT,
       metadata_json TEXT NOT NULL, client_id TEXT NOT NULL,
@@ -102,6 +108,17 @@ def init():
       email TEXT, employee_no TEXT, claims TEXT,
       created_at TEXT, updated_at TEXT, last_login_at TEXT,
       UNIQUE(issuer, subject));
+    CREATE TABLE IF NOT EXISTS desktop_auth_codes(
+      code_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL,
+      code_challenge TEXT NOT NULL, expires_at INTEGER NOT NULL,
+      created_at TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_desktop_auth_codes_expiry
+      ON desktop_auth_codes(expires_at);
+    CREATE TABLE IF NOT EXISTS desktop_sessions(
+      token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, login_method TEXT NOT NULL,
+      expires_at BIGINT NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_desktop_sessions_user ON desktop_sessions(user_id);
+    CREATE INDEX IF NOT EXISTS idx_desktop_sessions_expiry ON desktop_sessions(expires_at);
     CREATE TABLE IF NOT EXISTS user_employee_assignments(
       user_id TEXT NOT NULL,
       employee_id TEXT NOT NULL,
@@ -160,6 +177,8 @@ def init():
     # 沙箱会话映射表（sandbox_mgr）幂等建表，复用同一连接
     from ..sandbox_mgr import init_tables as _sandbox_init
     _sandbox_init(con)
+    from ..mcp_gateway.db import init_tables as _mcp_gateway_init
+    _mcp_gateway_init(con)
     con.close()
 
 

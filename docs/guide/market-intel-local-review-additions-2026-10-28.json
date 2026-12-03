@@ -1,0 +1,135 @@
+{
+  "tenant_id": "default",
+  "since": "2026-07-28",
+  "review_version": "codex-local-document-review-v2",
+  "llm_called": false,
+  "documents_reviewed": 9,
+  "counts": [
+    {
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "topic_id": "ai-frontier",
+      "count": 9
+    }
+  ],
+  "created_by_topic_category": [
+    {
+      "topic_id": "ai-frontier",
+      "category_id": "ai-agents",
+      "created": 1
+    },
+    {
+      "topic_id": "ai-frontier",
+      "category_id": "ai-applications",
+      "created": 3
+    },
+    {
+      "topic_id": "ai-frontier",
+      "category_id": "ai-ecosystem",
+      "created": 3
+    },
+    {
+      "topic_id": "ai-frontier",
+      "category_id": "foundation-models",
+      "created": 2
+    }
+  ],
+  "applied_quality_status_counts": {
+    "source_attributed": 9,
+    "triaged": 0,
+    "needs_review": 0
+  },
+  "errors": [],
+  "sample_decisions": [
+    {
+      "document_id": "md_6e2d63dc46d34c72a2b02f20b61c8c8d",
+      "title": "Build more responsive apps with the Decisions API",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "ai-applications",
+      "scope": "feed_summary"
+    },
+    {
+      "document_id": "md_8e965a8131284bb198b626b6339b1085",
+      "title": "What FDE means at OpenAI",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "ai-applications",
+      "scope": "feed_summary"
+    },
+    {
+      "document_id": "md_c6d8a03bf7ff4d4e9a68810d255afa36",
+      "title": "Two years of OpenAI Academy",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "ai-ecosystem",
+      "scope": "feed_summary"
+    },
+    {
+      "document_id": "md_d6dc6e7467f443fdac41e9c30668f51a",
+      "title": "web-edit 0.1a2",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "foundation-models",
+      "scope": "feed_summary"
+    },
+    {
+      "document_id": "md_3e25c301bbb7487bbcb691d49335b0b2",
+      "title": "LaTeX renderer",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "ai-agents",
+      "scope": "feed_summary"
+    },
+    {
+      "document_id": "md_ae77712137b7408da4914e12f648ddc9",
+      "title": "AI is mass decompiling games. That's both awesome and scary.",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "ai-applications",
+      "scope": "feed_summary"
+    },
+    {
+      "document_id": "md_327df81c45534b8884f88ec4568eda6b",
+      "title": "Redesigning source control at Anthropic",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "foundation-models",
+      "scope": "feed_summary"
+    },
+    {
+      "document_id": "md_7d8ecea4fed04cd7b74486df86554060",
+      "title": "Secret protection must scale with software - The GitHub Blog",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "ai-ecosystem",
+      "scope": "article_body"
+    },
+    {
+      "document_id": "md_7bd00860d4984ce39149aac643ba5a29",
+      "title": "When chat is the wrong UI - The GitHub Blog",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "ai-ecosystem",
+      "scope": "article_body"
+    }
+  ]
+}

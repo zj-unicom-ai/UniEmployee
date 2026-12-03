@@ -1,0 +1,144 @@
+import { basename } from "node:path";
+import { readFile } from "node:fs/promises";
+
+import { ensureDir, exists } from "./utils.js";
+import { ApiError } from "./errors.js";
+import { opencodeConfigPath } from "./workspace-files.js";
+import { readJsoncFile, updateJsoncTopLevel } from "./jsonc.js";
+import type { ReloadReason, WorkspaceInfo } from "./types.js";
+
+type WorkspaceOpenworkConfig = {
+  version: number;
+  workspace?: {
+    name?: string | null;
+    createdAt?: number | null;
+    preset?: string | null;
+  } | null;
+  authorizedRoots: string[];
+  reload?: {
+    auto?: boolean;
+    resume?: boolean;
+  } | null;
+};
+
+type EnsureWorkspaceFilesResult = {
+  changed: boolean;
+  reloadReasons: ReloadReason[];
+};
+
+function normalizePreset(preset: string | null | undefined): string {
+  const trimmed = preset?.trim() ?? "";
+  if (!trimmed) return "starter";
+  return trimmed;
+}
+
+function errorStringField(error: unknown, field: "code" | "path" | "syscall"): string | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const value = Object.getOwnPropertyDescriptor(error, field)?.value;
+  return typeof value === "string" ? value : undefined;
+}
+
+export function defaultWorkspaceOpenworkConfig(workspaceRoot: string, preset: string): WorkspaceOpenworkConfig {
+  return {
+    version: 1,
+    workspace: {
+      name: basename(workspaceRoot) || "Workspace",
+      createdAt: Date.now(),
+      preset,
+    },
+    authorizedRoots: [workspaceRoot],
+    reload: null,
+  };
+}
+
+const LEGACY_BROWSER_PLUGIN = "opencode-chrome-devtools";
+
+export function isLegacyBrowserPlugin(value: unknown): boolean {
+  return value === LEGACY_BROWSER_PLUGIN;
+}
+
+async function ensureOpencodeConfig(workspaceRoot: string): Promise<boolean> {
+  const path = opencodeConfigPath(workspaceRoot);
+  if (!(await exists(path))) return false;
+  let data: Record<string, unknown>;
+  try {
+    ({ data } = await readJsoncFile<Record<string, unknown>>(path, {}, { allowInvalid: true }));
+  } catch (error) {
+    if (!isConfigAccessError(error)) throw error;
+    warnConfigAccessError("read", path, error);
+    return false;
+  }
+  if (!Array.isArray(data.plugin) || !data.plugin.some(isLegacyBrowserPlugin)) return false;
+  const plugin = data.plugin.filter((item) => !isLegacyBrowserPlugin(item));
+  try {
+    await updateJsoncTopLevel(path, { plugin: plugin.length ? plugin : undefined });
+  } catch (error) {
+    if (!isConfigAccessError(error)) throw error;
+    warnConfigAccessError("update", path, error);
+    return false;
+  }
+  return true;
+}
+
+const CONFIG_ACCESS_ERROR_CODES = new Set(["EPERM", "EACCES", "EISDIR"]);
+
+function isConfigAccessError(error: unknown): boolean {
+  const code = errorStringField(error, "code");
+  return code !== undefined && CONFIG_ACCESS_ERROR_CODES.has(code);
+}
+
+function warnConfigAccessError(action: "read" | "update", path: string, error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error);
+  console.warn(`[workspace-init] Skipping legacy plugin cleanup; could not ${action} ${path}: ${message}`, {
+    fsCode: errorStringField(error, "code"),
+    syscall: errorStringField(error, "syscall"),
+    fsPath: errorStringField(error, "path"),
+  });
+}
+
+export async function ensureWorkspaceFiles(workspaceRoot: string, presetInput: string): Promise<EnsureWorkspaceFilesResult> {
+  const preset = normalizePreset(presetInput);
+  if (!workspaceRoot.trim()) {
+    throw new ApiError(400, "invalid_workspace_path", "workspace path is required");
+  }
+  try {
+    await ensureDir(workspaceRoot);
+  } catch (error) {
+    throw new ApiError(409, "workspace_inaccessible", "Workspace path is not accessible", {
+      path: workspaceRoot,
+      fsCode: errorStringField(error, "code"),
+      syscall: errorStringField(error, "syscall"),
+      fsPath: errorStringField(error, "path"),
+    });
+  }
+  const reloadReasons = new Set<ReloadReason>();
+  if (await ensureOpencodeConfig(workspaceRoot)) reloadReasons.add("config");
+  void preset;
+  return {
+    changed: reloadReasons.size > 0,
+    reloadReasons: Array.from(reloadReasons),
+  };
+}
+
+export async function ensureLocalWorkspaceFiles(
+  workspaces: ReadonlyArray<Pick<WorkspaceInfo, "path" | "preset">>,
+): Promise<void> {
+  for (const workspace of workspaces) {
+    if (!workspace.path.trim()) continue;
+    try {
+      await ensureWorkspaceFiles(workspace.path, workspace.preset);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn(`Failed to provision workspace files at ${workspace.path}: ${message}`);
+    }
+  }
+}
+
+export async function readRawOpencodeConfig(path: string): Promise<{ exists: boolean; content: string | null }> {
+  const hasFile = await exists(path);
+  if (!hasFile) {
+    return { exists: false, content: null };
+  }
+  const content = await readFile(path, "utf8");
+  return { exists: true, content };
+}

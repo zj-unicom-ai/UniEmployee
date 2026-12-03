@@ -1,58 +1,203 @@
-<!-- 我的连接器：管理当前用户针对已分配员工的远程 MCP OAuth 授权。 -->
+<!-- 个人连接器：查看分配、完成个人授权并管理可用 MCP 工具。 -->
 <template>
   <div class="connector-page">
-    <div class="page-heading">
+    <header class="page-heading">
       <div>
-        <h2>我的连接器</h2>
-        <p>授权后，已分配给你的数字员工可以使用对应 MCP 服务。授权凭据只属于当前账号。</p>
+        <h2>连接器</h2>
+        <p>连接你的服务账号。个人授权由 UniEmployee 加密保管，也可供已配置该连接器的数字员工使用。</p>
       </div>
-      <n-button secondary :loading="loading" @click="load">刷新</n-button>
-    </div>
+      <div class="heading-actions">
+        <n-button secondary :loading="loading" @click="load">刷新</n-button>
+        <n-button v-if="auth.isAdmin" type="primary" @click="manageConnectors">管理连接器</n-button>
+      </div>
+    </header>
 
     <n-alert v-if="notice" :type="notice.type" :title="notice.title" class="notice">
       {{ notice.message }}
     </n-alert>
 
     <n-spin :show="loading">
-      <div v-if="items.length" class="connector-grid">
-        <n-card v-for="item in items" :key="item.id" class="connector-card" bordered>
-          <div class="card-heading">
-            <div>
-              <div class="connector-name">{{ item.name }}</div>
-              <div class="connector-id">{{ item.id }}</div>
+      <div v-if="items.length" class="connector-list">
+        <article v-for="item in items" :key="item.id" class="connector-row">
+          <div class="connector-mark" :class="markClass(item)">{{ markText(item) }}</div>
+          <div class="connector-summary">
+            <div class="connector-title-line">
+              <strong>{{ item.name }}</strong>
+              <n-tag v-if="item.access_revoked" size="small" type="warning">访问已撤销</n-tag>
+              <n-tag v-else-if="item.direct_access" size="small" :bordered="false" round>分配给你</n-tag>
+              <n-tag v-else size="small" :bordered="false" round type="info">员工可用</n-tag>
             </div>
-            <n-tag :type="statusType(item.status)" size="small" round>
-              {{ statusLabel(item) }}
-            </n-tag>
+            <p>{{ item.description || '远程 MCP 连接器' }}</p>
+            <div class="connector-origin">
+              <span v-if="item.direct_access">个人访问已授权</span>
+              <span v-if="item.employees?.length">数字员工：{{ item.employees.join('、') }}</span>
+              <span v-if="!item.access_revoked && !item.direct_access && !item.employees?.length">当前账号可用</span>
+            </div>
           </div>
-          <p class="description">{{ item.description || '远程 MCP 连接器' }}</p>
-          <div class="employee-line">
-            可用于：{{ item.employees?.join('、') || '已分配员工' }}
-          </div>
-          <div v-if="item.scopes" class="scope-line">授权范围：{{ item.scopes }}</div>
-          <div class="card-actions">
-            <n-button type="primary" size="small" :loading="busyId === item.id" @click="connect(item)">
-              {{ item.status === 'disconnected' ? '连接账号' : '重新授权' }}
-            </n-button>
+          <n-tag :type="statusType(item.status)" size="small" round>{{ statusLabel(item) }}</n-tag>
+          <div class="row-actions">
             <n-button
-              v-if="item.status !== 'disconnected'"
-              size="small"
-              quaternary
-              type="error"
-              :loading="busyId === item.id + ':disconnect'"
-              @click="disconnect(item)"
-            >
-              移除本地授权
-            </n-button>
+              v-if="item.auth_methods?.includes('oauth') && !canUseTools(item)"
+              type="primary" size="small"
+              :disabled="!item.oauth_app_configured || !item.oauth_callback_url"
+              :loading="busyId === item.id + ':oauth'"
+              @click="connect(item)"
+            >{{ item.status === 'reauthorization_required' || item.status === 'refresh_required' ? '重新连接' : '连接' }}</n-button>
+            <n-button v-else-if="canUseTools(item)" size="small" secondary @click="openDetails(item)">测试工具</n-button>
+            <n-button size="small" quaternary @click="openDetails(item)">详情</n-button>
           </div>
-        </n-card>
+        </article>
       </div>
-      <n-empty v-else-if="!loading" description="当前没有可授权的 OAuth 连接器">
+      <n-empty v-else-if="!loading" description="还没有分配给你的连接器">
         <template #extra>
-          <span class="empty-help">管理员需要先在资源中心配置 OAuth MCP 连接器，并将它指派给员工。</span>
+          <div class="empty-help">
+            <span>管理员可以从资源中心把连接器分配给你。</span>
+            <n-button v-if="auth.isAdmin" type="primary" size="small" @click="manageConnectors">前往管理</n-button>
+          </div>
         </template>
       </n-empty>
     </n-spin>
+
+    <n-drawer v-model:show="detailsOpen" :width="680" placement="right">
+      <n-drawer-content v-if="selected" :title="selected.name" closable>
+        <div class="detail-intro">
+          <div class="connector-mark large" :class="markClass(selected)">{{ markText(selected) }}</div>
+          <div class="detail-title">
+            <strong>{{ selected.name }}</strong>
+            <span>{{ selected.description || '远程 MCP 连接器' }}</span>
+            <code>{{ selected.id }}</code>
+          </div>
+          <n-tag :type="statusType(selected.status)" size="small" round>{{ statusLabel(selected) }}</n-tag>
+        </div>
+
+        <section class="detail-section">
+          <div class="section-heading">
+            <h3>谁可以使用</h3>
+            <span>{{ selected.direct_access ? '仅你' : '随数字员工开放' }}</span>
+          </div>
+          <p v-if="selected.direct_access" class="section-copy">管理员已将此连接器分配给你。其他成员需要单独分配并使用自己的服务账号授权。</p>
+          <p v-else-if="selected.access_revoked" class="section-copy">访问已撤销。你仍可移除本账号保存的个人授权。</p>
+          <p v-else class="section-copy">此连接器由已分配给你的数字员工提供。个人连接器分配与员工配置彼此独立。</p>
+          <div v-if="selected.employees?.length" class="employee-tags">
+            <n-tag v-for="employee in selected.employees" :key="employee" size="small" :bordered="false">{{ employee }}</n-tag>
+          </div>
+        </section>
+
+        <section class="detail-section">
+          <div class="section-heading">
+            <h3>你的账号</h3>
+            <span>{{ selected.connected_at ? `已连接 ${formatDate(selected.connected_at)}` : '每位成员使用自己的账号登录' }}</span>
+          </div>
+          <div v-if="selected.scopes" class="account-meta">授权范围：{{ selected.scopes }}</div>
+          <div class="auth-actions">
+            <n-button
+              v-if="selected.auth_methods?.includes('oauth')"
+              type="primary"
+              :disabled="!selected.oauth_app_configured || !selected.oauth_callback_url"
+              :loading="busyId === selected.id + ':oauth'"
+              @click="connect(selected)"
+            >{{ selected.status === 'disconnected' ? '连接服务账号' : '重新授权' }}</n-button>
+            <n-input
+              v-if="selected.auth_methods?.includes('personal_access_token')"
+              v-model:value="tokenDrafts[selected.id]"
+              type="password"
+              show-password-on="click"
+              class="pat-input"
+              placeholder="粘贴 GitHub Personal Access Token"
+              autocomplete="new-password"
+            />
+            <n-button
+              v-if="selected.auth_methods?.includes('personal_access_token')"
+              type="primary"
+              :disabled="!tokenDrafts[selected.id]"
+              :loading="busyId === selected.id + ':pat'"
+              @click="connectWithToken(selected)"
+            >验证并连接</n-button>
+            <n-button
+              v-if="selected.has_credentials"
+              quaternary
+              type="error"
+              :loading="busyId === selected.id + ':disconnect'"
+              @click="disconnect(selected)"
+            >移除个人授权</n-button>
+            <span v-if="!selected.access_revoked && !selected.auth_methods?.length" class="account-note">此连接器不需要个人登录。</span>
+          </div>
+          <n-alert v-if="selected.auth_methods?.includes('oauth') && !selected.oauth_callback_url" type="info" :show-icon="false" class="setup-alert">
+            管理员需要先设置 CONNECTOR_OAUTH_REDIRECT_URI，之后才能启动 OAuth 授权。
+          </n-alert>
+          <n-alert v-if="auth.isAdmin && selected.auth_methods?.includes('oauth') && !selected.oauth_app_configured" type="warning" :show-icon="false" class="setup-alert">
+            此服务还没有可用的 OAuth App。管理员可在下方填写 OAuth Client ID 和 Secret。
+          </n-alert>
+        </section>
+
+        <section v-if="selected.auth_methods?.includes('oauth') && auth.isAdmin" class="detail-section admin-setup">
+          <div class="section-heading">
+            <h3>{{ selected.oauth_client_required ? `${selected.name} OAuth App` : `${selected.name} OAuth 配置` }}</h3>
+            <span>管理员设置</span>
+          </div>
+          <div class="setup-fields">
+            <n-input v-if="selected.oauth_client_required" v-model:value="oauthApps[selected.id].client_id" placeholder="OAuth Client ID" />
+            <n-input
+              v-if="selected.oauth_client_required"
+              v-model:value="oauthApps[selected.id].client_secret"
+              type="password"
+              show-password-on="click"
+              placeholder="OAuth Client Secret（加密保存）"
+              autocomplete="new-password"
+            />
+            <n-button v-if="selected.oauth_client_required" :loading="busyId === selected.id + ':app'" @click="saveOAuthApp(selected)">保存 OAuth App</n-button>
+            <n-button :loading="busyId === selected.id + ':discover'" @click="discoverService(selected)">检查 OAuth 服务发现</n-button>
+          </div>
+          <p v-if="!selected.oauth_client_required" class="setup-note">该服务支持动态 OAuth 客户端注册，首次登录时由 UniEmployee 自动完成。</p>
+          <p v-if="selected.oauth_callback_url" class="setup-note">回调地址：<code>{{ selected.oauth_callback_url }}</code></p>
+          <p v-if="oauthApps[selected.id]?.discovery" class="setup-note">发现授权服务 {{ oauthApps[selected.id].discovery.issuer }}；MCP 资源 {{ oauthApps[selected.id].discovery.resource }}。</p>
+        </section>
+
+        <section v-if="selected.auth_methods?.includes('oauth')" class="detail-section">
+          <div class="section-heading">
+            <h3>你的 AI 可以做什么</h3>
+            <n-button size="small" secondary :loading="busyId === selected.id + ':tools'" :disabled="!canUseTools(selected)" @click="loadTools(selected)">
+              {{ connectorTools[selected.id] ? '刷新工具' : '发现工具' }}
+            </n-button>
+          </div>
+          <div v-if="connectorTools[selected.id]" class="tool-summary">
+            {{ connectorTools[selected.id].count }} 项工具遵循连接器策略开放
+          </div>
+          <div v-if="connectorTools[selected.id]?.tools.length" class="tool-list">
+            <article v-for="tool in connectorTools[selected.id].tools" :key="tool.name" class="tool-row">
+              <div>
+                <strong>{{ tool.title || tool.name }}</strong>
+                <p>{{ tool.description || tool.name }}</p>
+              </div>
+              <n-button v-if="tool.read_only" size="small" :disabled="!canUseTools(selected)" @click="openToolTest(tool)">只读测试</n-button>
+              <n-tag size="small" :type="tool.read_only ? 'success' : 'warning'" :bordered="false">
+                {{ tool.read_only ? '只读' : '可写入' }}
+              </n-tag>
+            </article>
+          </div>
+          <n-empty v-else-if="!canUseTools(selected)" description="连接服务账号后可查看工具目录" />
+          <n-empty v-else description="还没有读取工具目录" />
+          <div v-if="testTool" class="tool-test">
+            <strong>测试 {{ testTool.title || testTool.name }}</strong>
+            <details><summary>参数格式及必填项</summary><pre>{{ JSON.stringify(testTool.input_schema, null, 2) }}</pre></details>
+            <n-input v-model:value="testArguments" type="textarea" :rows="5" placeholder="输入 JSON 参数对象" />
+            <n-button size="small" secondary :disabled="!canUseTools(selected)" :loading="busyId === selected.id + ':test'" @click="testSelectedTool(selected)">运行只读测试</n-button>
+            <pre v-if="toolResults[selected.id]">{{ toolResults[selected.id] }}</pre>
+          </div>
+        </section>
+
+        <section v-if="!selected.access_revoked" class="detail-section desktop-section">
+          <div class="section-heading"><h3>桌面应用</h3><span>{{ selected.desktop_available ? '支持个人授权调用' : selected.direct_access ? '暂不支持此连接类型' : '需单独分配' }}</span></div>
+          <p class="section-copy">
+            {{ selected.desktop_available
+              ? '此连接器已分配给你。桌面端接入后可使用你的 UniEmployee 登录会话调用，服务账号凭据继续由服务器保管。'
+              : selected.direct_access
+                ? '该连接器已分配给你，但当前桌面代理仅支持远程 OAuth MCP。'
+                : '员工配置只开放数字员工使用。若要从桌面应用调用，请管理员单独分配此连接器给你。' }}
+          </p>
+        </section>
+      </n-drawer-content>
+    </n-drawer>
   </div>
 </template>
 
@@ -61,14 +206,36 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import api from '../api.js'
+import { useAuthStore } from '../stores/auth.js'
+
+defineOptions({ name: 'MyConnectorsView' })
 
 const route = useRoute()
 const router = useRouter()
 const message = useMessage()
+const auth = useAuthStore()
 const loading = ref(false)
 const items = ref([])
 const busyId = ref('')
 const callbackResult = ref('')
+const selected = ref(null)
+const detailsOpen = ref(false)
+const tokenDrafts = ref({})
+const oauthApps = ref({})
+const connectorTools = ref({})
+const toolResults = ref({})
+const testTool = ref(null)
+const testArguments = ref('{}')
+
+function canUseTools(item) {
+  return !item.access_revoked && ['connected', 'refresh_required'].includes(item.status)
+}
+
+function openToolTest(tool) {
+  testTool.value = tool
+  testArguments.value = '{}'
+  if (selected.value) delete toolResults.value[selected.value.id]
+}
 
 const notice = computed(() => {
   const result = callbackResult.value || route.query.oauth
@@ -79,17 +246,44 @@ const notice = computed(() => {
 })
 
 function statusLabel(item) {
-  if (item.status === 'connected') return '已授权'
-  if (item.status === 'refresh_required') return '令牌待刷新'
+  if (item.access_revoked) return '待清理凭据'
+  if (item.status === 'connected') return item.credential_type === 'github_pat' ? 'PAT 已连接' : '已连接'
+  if (item.status === 'available') return '无需个人登录'
+  if (item.status === 'refresh_required') return '调用时自动续期'
   if (item.status === 'reauthorization_required') return '需要重新授权'
   return '未连接'
 }
 
 function statusType(status) {
-  if (status === 'connected') return 'success'
+  if (status === 'connected' || status === 'available') return 'success'
   if (status === 'reauthorization_required') return 'error'
   if (status === 'refresh_required') return 'warning'
   return 'default'
+}
+
+function markText(item) {
+  const name = String(item.name || item.id || '?').trim()
+  return name.slice(0, 1).toUpperCase()
+}
+
+function markClass(item) {
+  return `mark-${String(item.id || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'default'}`
+}
+
+function formatDate(value) {
+  if (!value) return ''
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? String(value) : new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' }).format(date)
+}
+
+function openDetails(item) {
+  testTool.value = null
+  selected.value = item
+  detailsOpen.value = true
+}
+
+function manageConnectors() {
+  router.push({ name: 'resources', query: { tab: 'connectors' } })
 }
 
 async function load() {
@@ -97,6 +291,21 @@ async function load() {
   try {
     const { data } = await api.get('/connectors')
     items.value = data.items || []
+    for (const item of items.value) {
+      if (!oauthApps.value[item.id]) oauthApps.value[item.id] = { client_id: '', client_secret: '', callback_url: '', discovery: null }
+    }
+    for (const item of items.value) {
+      if (auth.isAdmin && item.auth_methods?.includes('oauth')) {
+        try {
+          const { data: app } = await api.get(`/connectors/${encodeURIComponent(item.id)}/oauth-app`)
+          oauthApps.value[item.id] = { ...oauthApps.value[item.id], ...app, client_secret: '' }
+        } catch { /* 某连接器的管理员 OAuth 配置不可读时保留列表 */ }
+      }
+    }
+    if (selected.value) {
+      selected.value = items.value.find(item => item.id === selected.value.id) || null
+      if (!selected.value) detailsOpen.value = false
+    }
   } catch (error) {
     message.error(error.response?.data?.detail || '连接器列表读取失败')
   } finally {
@@ -105,7 +314,7 @@ async function load() {
 }
 
 async function connect(item) {
-  busyId.value = item.id
+  busyId.value = `${item.id}:oauth`
   try {
     const { data } = await api.post(`/connectors/${encodeURIComponent(item.id)}/oauth/start`)
     window.location.assign(data.authorization_url)
@@ -116,15 +325,109 @@ async function connect(item) {
   }
 }
 
+async function connectWithToken(item) {
+  const token = String(tokenDrafts.value[item.id] || '').trim()
+  if (!token) return
+  busyId.value = `${item.id}:pat`
+  try {
+    const { data } = await api.post(`/connectors/${encodeURIComponent(item.id)}/personal-access-token`, { token })
+    tokenDrafts.value[item.id] = ''
+    connectorTools.value[item.id] = { count: data.tools.length, tools: data.tools }
+    message.success(`连接成功，发现 ${data.tools.length} 个可用工具`)
+    await load()
+  } catch (error) {
+    message.error(error.response?.data?.detail || 'Token 验证失败')
+  } finally {
+    busyId.value = ''
+  }
+}
+
+async function saveOAuthApp(item) {
+  const draft = oauthApps.value[item.id] || {}
+  busyId.value = `${item.id}:app`
+  try {
+    const { data } = await api.put(`/connectors/${encodeURIComponent(item.id)}/oauth-app`, {
+      client_id: draft.client_id,
+      client_secret: draft.client_secret || null,
+    })
+    oauthApps.value[item.id] = { ...draft, ...data, client_secret: '', discovery: draft.discovery }
+    item.oauth_app_configured = true
+    message.success('OAuth App 已安全保存；Client Secret 已加密')
+  } catch (error) {
+    message.error(error.response?.data?.detail || 'OAuth App 保存失败')
+  } finally {
+    busyId.value = ''
+  }
+}
+
+async function discoverService(item) {
+  busyId.value = `${item.id}:discover`
+  try {
+    const { data } = await api.post(`/connectors/${encodeURIComponent(item.id)}/discover`)
+    oauthApps.value[item.id].discovery = data
+    message.success(`${item.name} OAuth 服务发现成功`)
+  } catch (error) {
+    message.error(error.response?.data?.detail || '服务发现失败')
+  } finally {
+    busyId.value = ''
+  }
+}
+
+async function loadTools(item) {
+  busyId.value = `${item.id}:tools`
+  try {
+    const { data } = await api.get(`/connectors/${encodeURIComponent(item.id)}/tools`)
+    connectorTools.value[item.id] = data
+    testTool.value = null
+    await load()
+    message.success(`已读取 ${data.count} 项按策略开放的工具`)
+  } catch (error) {
+    message.error(error.response?.data?.detail || '读取 MCP 工具目录失败')
+  } finally {
+    busyId.value = ''
+  }
+}
+
+async function testSelectedTool(item) {
+  if (!testTool.value || !canUseTools(item)) return
+  let args
+  try {
+    args = JSON.parse(testArguments.value)
+    if (!args || Array.isArray(args) || typeof args !== 'object') throw new Error()
+  } catch {
+    message.error('参数必须是有效的 JSON 对象')
+    return
+  }
+  const missing = (testTool.value.input_schema?.required || []).filter(key => !(key in args))
+  if (missing.length) {
+    message.error(`缺少必填参数：${missing.join('、')}`)
+    return
+  }
+  delete toolResults.value[item.id]
+  busyId.value = `${item.id}:test`
+  try {
+    const { data } = await api.post(`/connectors/${encodeURIComponent(item.id)}/tools/${encodeURIComponent(testTool.value.name)}/test`, { arguments: args })
+    toolResults.value[item.id] = data.result
+    message.success('只读工具调用成功')
+  } catch (error) {
+    message.error(error.response?.data?.detail || '工具调用失败')
+  } finally {
+    busyId.value = ''
+  }
+}
+
 async function disconnect(item) {
-  if (!window.confirm(`移除“${item.name}”在 UniEmployee 中保存的授权？这不会撤销 OAuth 服务商上的授权；对应员工将无法再调用该连接器。`)) return
+  if (!window.confirm(`移除“${item.name}”在 UniEmployee 中保存的个人授权？这不会撤销服务商账号上的授权。`)) return
   busyId.value = `${item.id}:disconnect`
   try {
     await api.delete(`/connectors/${encodeURIComponent(item.id)}/oauth`)
-    message.success('本地授权已移除')
+    delete connectorTools.value[item.id]
+    delete toolResults.value[item.id]
+    testTool.value = null
+    message.success('个人授权已移除')
     await load()
   } catch (error) {
-    message.error(error.response?.data?.detail || '移除本地授权失败')
+    message.error(error.response?.data?.detail || '移除个人授权失败')
   } finally {
     busyId.value = ''
   }
@@ -143,19 +446,64 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.connector-page { max-width: 1080px; margin: 0 auto; padding: 8px 4px 32px; }
-.page-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 22px; }
-.page-heading h2 { margin: 0; color: #172033; font-size: 21px; font-weight: 650; }
-.page-heading p { margin: 7px 0 0; color: #64748b; font-size: 13px; line-height: 1.7; }
+.connector-page { max-width: 1120px; margin: 0 auto; padding: 12px 8px 40px; color: #102238; }
+.page-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 28px; }
+.page-heading h2 { margin: 0; color: #102238; font-size: 24px; font-weight: 680; letter-spacing: -.025em; }
+.page-heading p { max-width: 680px; margin: 8px 0 0; color: #6f7e91; font-size: 14px; line-height: 1.65; }
+.heading-actions { display: flex; gap: 8px; }
 .notice { margin: 0 0 18px; }
-.connector-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
-.connector-card { border-radius: 12px; }
-.card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.connector-name { color: #172033; font-weight: 650; font-size: 15px; }
-.connector-id { margin-top: 3px; color: #94a3b8; font: 11px ui-monospace, monospace; }
-.description { min-height: 38px; margin: 14px 0 10px; color: #64748b; font-size: 13px; line-height: 1.6; }
-.employee-line, .scope-line { margin-top: 7px; color: #64748b; font-size: 12px; line-height: 1.5; word-break: break-word; }
-.card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
-.empty-help { color: #94a3b8; font-size: 12px; }
-@media (max-width: 640px) { .connector-page { padding: 0 0 24px; } .page-heading { align-items: center; } }
+.connector-list { border-top: 1px solid #e7ebf0; }
+.connector-row { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto auto; align-items: center; gap: 16px; min-height: 92px; padding: 16px 4px; border-bottom: 1px solid #e7ebf0; }
+.row-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.connector-mark { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid #e1e7ee; border-radius: 12px; background: #fff; color: #20364d; font-size: 19px; font-weight: 700; }
+.connector-mark.large { flex: 0 0 52px; width: 52px; height: 52px; font-size: 22px; }
+.mark-github { color: #18191b; }
+.mark-notion { color: #111; }
+.mark-crm { color: #2878c8; }
+.mark-default { color: #52657a; }
+.connector-summary { min-width: 0; }
+.connector-title-line { display: flex; align-items: center; gap: 9px; }
+.connector-title-line strong { overflow: hidden; color: #102238; font-size: 16px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.connector-summary p { margin: 5px 0 4px; overflow: hidden; color: #68798c; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.connector-origin { display: flex; flex-wrap: wrap; gap: 6px 16px; color: #8795a5; font-size: 12px; }
+.detail-intro { display: flex; align-items: center; gap: 14px; padding: 4px 0 20px; }
+.detail-title { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; }
+.detail-title strong { color: #102238; font-size: 21px; font-weight: 680; }
+.detail-title span { color: #718095; font-size: 13px; line-height: 1.45; }
+.detail-title code { color: #9aa6b2; font-size: 11px; }
+.detail-section { padding: 20px 0; border-top: 1px solid #e8edf2; }
+.section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.section-heading h3 { margin: 0; color: #142b40; font-size: 16px; font-weight: 650; }
+.section-heading > span { color: #718095; font-size: 13px; }
+.section-copy { margin: 0; color: #718095; font-size: 13px; line-height: 1.7; }
+.employee-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.account-meta { margin: 0 0 12px; color: #718095; font-size: 12px; line-height: 1.6; }
+.auth-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.pat-input { flex: 1 1 100%; }
+.account-note { color: #718095; font-size: 13px; }
+.setup-alert { margin-top: 12px; }
+.admin-setup { background: #fafbfd; }
+.setup-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.setup-note { margin: 9px 0 0; color: #718095; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.setup-note code { color: #31475d; }
+.tool-summary { margin: -4px 0 12px; color: #8491a0; font-size: 12px; }
+.tool-list { border-top: 1px solid #edf0f3; }
+.tool-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid #edf0f3; }
+.tool-row strong { color: #21374d; font-size: 13px; font-weight: 620; }
+.tool-row p { margin: 4px 0 0; color: #7b8998; font-size: 12px; line-height: 1.5; }
+.tool-test { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 14px; }
+.tool-test pre { width: 100%; max-height: 220px; overflow: auto; margin: 0; padding: 11px; border-radius: 7px; background: #f5f7fa; color: #3d4e60; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.desktop-section { padding-bottom: 6px; }
+.empty-help { display: flex; align-items: center; flex-direction: column; gap: 12px; color: #8491a0; font-size: 13px; }
+@media (max-width: 720px) {
+  .connector-page { padding: 4px 0 24px; }
+  .page-heading { align-items: flex-start; flex-direction: column; }
+  .connector-row { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 11px; padding: 14px 2px; }
+  .connector-row > :nth-child(3) { grid-column: 2; justify-self: start; }
+  .connector-row > :nth-child(4) { grid-column: 3; grid-row: 1 / span 2; }
+  .connector-mark { width: 40px; height: 40px; }
+  .detail-intro { align-items: flex-start; flex-wrap: wrap; }
+  .detail-intro > .n-tag { margin-left: 66px; }
+  .setup-fields { grid-template-columns: 1fr; }
+}
 </style>

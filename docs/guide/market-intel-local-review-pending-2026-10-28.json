@@ -1,0 +1,128 @@
+{
+  "review_version": "codex-local-document-review-v2",
+  "tenant_id": "default",
+  "llm_called": false,
+  "processed": [
+    {
+      "key": "gpt_producthunt",
+      "document_id": "md_58b9ebc53e544cb9b2f3b1db511fd67c",
+      "status": "triaged",
+      "observation_id": "",
+      "reason": "Product Hunt 目录记录无正文；同一模型已有研究观察，去重归档。"
+    },
+    {
+      "key": "fini",
+      "document_id": "md_16ebc3a3c64d46338c7f3cf8041beeba",
+      "status": "source_attributed",
+      "observation_id": "mro_a90ca8535822456fb53e56b08b4681f6",
+      "reason": "人工直接核对原始发布页；整理为研究观察。Fini 产品公告为厂商自述；未独立验证部署覆盖、采用量和准确率。"
+    },
+    {
+      "key": "openai_gpt",
+      "document_id": "md_e3f8823478434a7a8a00b71f61cfb80b",
+      "status": "source_attributed",
+      "observation_id": "mro_381f49f5bf04460eae1c2b7311e00fed",
+      "reason": "OpenAI 官方原文已直接核对；并入已有 GPT-6.1 Terra 观察。性能、基准与价格数字为 OpenAI 自报，非独立复测。"
+    },
+    {
+      "key": "armin",
+      "document_id": "md_29612b4ce74d4a03939dc157d38413b0",
+      "status": "source_attributed",
+      "observation_id": "mro_db1c2caf4b3443b8adc5d5e9bfec2875",
+      "reason": "人工直接核对原始发布页；整理为研究观察。单条专家评论，不是量化或因果证据。"
+    },
+    {
+      "key": "trigger",
+      "document_id": "md_efd5792bd12a49d6ac0b2ff82b47f797",
+      "status": "source_attributed",
+      "observation_id": "mro_bfc2972919bb44ae87d1d1360ffc9992",
+      "reason": "人工直接核对原始发布页；整理为研究观察。公测能力与“production ready”等描述仅来自厂商公告，未独立验证可靠性和客户成效。"
+    },
+    {
+      "key": "gemini_robotics",
+      "document_id": "md_f210fceeaca6428293fc32523a0712d0",
+      "status": "source_attributed",
+      "observation_id": "mro_f434319db88347cd8a75fdfaa5413f45",
+      "reason": "Google Developers 官方机器人公告已直接核对；机器人控制与物理推理已有观察，按同一原文去重关联。"
+    },
+    {
+      "key": "sakana_newsletter",
+      "document_id": "md_da863f89506945dba922356aa1ea04b7",
+      "status": "triaged",
+      "observation_id": "",
+      "reason": "新闻稿主要为订阅招募及栏目介绍，不构成独立研究结果。"
+    },
+    {
+      "key": "sakana_award",
+      "document_id": "md_1ba16e6536244887b3880a3016d19260",
+      "status": "source_attributed",
+      "observation_id": "mro_0844fb2a8fc347239cb0165c10d3cf0d",
+      "reason": "人工直接核对原始发布页；整理为研究观察。政府公告核实获奖事实；技术效率/性能主张仅为公司自述，未独立验证。"
+    }
+  ],
+  "created_observations": [
+    {
+      "key": "fini",
+      "id": "mro_a90ca8535822456fb53e56b08b4681f6",
+      "title": "Fini推出 Agent Handshake：为客户个人智能体提供一致的支持决策",
+      "created": true
+    },
+    {
+      "key": "trigger",
+      "id": "mro_bfc2972919bb44ae87d1d1360ffc9992",
+      "title": "Trigger.dev 开放 Webhook 触发 AI Agent 公测",
+      "created": true
+    },
+    {
+      "key": "armin",
+      "id": "mro_db1c2caf4b3443b8adc5d5e9bfec2875",
+      "title": "Armin Ronacher：AI 热潮也在放大既有软件技术债",
+      "created": true
+    },
+    {
+      "key": "sakana_award",
+      "id": "mro_0844fb2a8fc347239cb0165c10d3cf0d",
+      "title": "Sakana AI 获日本 Startup Award 2026 总务大臣奖（信息通信领域）",
+      "created": true
+    }
+  ],
+  "summary": {
+    "topics": {
+      "embodied-intelligence": {
+        "raw_documents": 136,
+        "unverified": 0,
+        "needs_review": 0,
+        "triaged": 2,
+        "source_attributed": 134
+      },
+      "ai-frontier": {
+        "raw_documents": 1303,
+        "unverified": 0,
+        "needs_review": 0,
+        "triaged": 150,
+        "source_attributed": 1153
+      },
+      "policy-analysis": {
+        "raw_documents": 5,
+        "unverified": 0,
+        "needs_review": 0,
+        "triaged": 0,
+        "source_attributed": 5
+      }
+    },
+    "overall": {
+      "raw_documents": 1442,
+      "unverified": 0,
+      "needs_review": 0,
+      "triaged": 150,
+      "source_attributed": 1292
+    },
+    "raw_documents": 1442,
+    "as_of": "2026-10-28T15:27:28.753884+00:00"
+  },
+  "observation_counts": {
+    "ai-frontier": 1601,
+    "embodied-intelligence": 302,
+    "policy-analysis": 27
+  }
+}

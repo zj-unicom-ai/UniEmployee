@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0f19" media="(prefers-color-scheme: dark)" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="UniEmployee" />
+    <title>UniEmployee</title>
+
+    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+    <link rel="icon" type="image/png" href="/uniemployee-mark.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem("openwork.themePref") || "system";
+          var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var resolved = mode === "dark" || (mode === "system" && prefersDark) ? "dark" : "light";
+          document.documentElement.dataset.theme = resolved;
+          document.documentElement.style.colorScheme = resolved;
+        } catch (e) {
+          document.documentElement.dataset.theme = "light";
+          document.documentElement.style.colorScheme = "light";
+        }
+      })();
+    </script>
+    <script>
+      // Pre-boot error beacon for web deployments: reports a web instance
+      // that fails to load (entry bundle error, early exception) to Sentry
+      // before the app's own error monitoring can start. Inert unless the
+      // build sets VITE_OPENWORK_DEPLOYMENT=web and VITE_OPENWORK_SENTRY_DSN.
+      // Once src/app/lib/error-monitoring.ts starts, it takes over via
+      // window.__openworkWebErrorMonitorActive.
+      (function () {
+        try {
+          var dsn = "%VITE_OPENWORK_SENTRY_DSN%";
+          var deployment = "%VITE_OPENWORK_DEPLOYMENT%";
+          if (deployment !== "web" || !dsn || dsn.charAt(0) === "%") return;
+          var match = dsn.match(/^https:\/\/([\w.-]+)@([\w.-]+(?::\d+)?)\/(\d+)$/);
+          if (!match) return;
+          var envelopeUrl =
+            "https://" + match[2] + "/api/" + match[3] +
+            "/envelope/?sentry_key=" + match[1] + "&sentry_version=7";
+          var sent = 0;
+          function analyticsAllowed() {
+            try {
+              var raw = localStorage.getItem("openwork.preferences");
+              if (!raw) return true;
+              return JSON.parse(raw).analyticsEnabled !== false;
+            } catch (e) {
+              return true;
+            }
+          }
+          function send(type, message) {
+            if (sent >= 3 || window.__openworkWebErrorMonitorActive === true) return;
+            if (!analyticsAllowed()) return;
+            sent += 1;
+            var id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())).replace(/-/g, "");
+            var event = {
+              event_id: id,
+              timestamp: Date.now() / 1000,
+              platform: "javascript",
+              level: "error",
+              environment: "web",
+              tags: { boot_phase: "boot" },
+              // Origin + path only: sign-in and deep-link URLs can carry
+              // credentials in the query string that must never leave the page.
+              request: { url: location.origin + location.pathname },
+              exception: { values: [{ type: type, value: String(message).slice(0, 1000) }] },
+            };
+            var body =
+              JSON.stringify({ event_id: id, sent_at: new Date().toISOString() }) +
+              "\n" + JSON.stringify({ type: "event" }) +
+              "\n" + JSON.stringify(event);
+            try {
+              fetch(envelopeUrl, { method: "POST", body: body, keepalive: true })["catch"](function () {});
+            } catch (e) {}
+          }
+          window.addEventListener(
+            "error",
+            function (e) {
+              var t = e.target;
+              var src = t && (t.tagName === "SCRIPT" ? t.src : t.tagName === "LINK" ? t.href : "");
+              if (src) {
+                send("WebBootLoadFailure", "failed to load " + String(src).split("?")[0].split("#")[0]);
+                return;
+              }
+              if (e.message) send("WebBootError", e.message);
+            },
+            true
+          );
+          window.addEventListener("unhandledrejection", function (e) {
+            var reason = e.reason;
+            send("WebBootRejection", reason && reason.message ? reason.message : reason);
+          });
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-dls-surface text-dls-text mac:bg-transparent">
+    <div id="root">
+      <!-- Visible even when the entry bundle cannot load. React replaces this on mount. -->
+      <div style="min-height: 100dvh; display: flex; align-items: center; justify-content: center; font: 14px system-ui; text-align: center; padding: 24px; box-sizing: border-box">
+        <div>
+          <p role="status">正在启动 UniEmployee</p>
+          <div id="startup-recovery" hidden>
+            <p>启动时间较长，请重新加载重试。</p>
+            <button type="button" onclick="window.location.reload()" style="font: inherit; padding: 8px 16px; cursor: pointer">重新加载</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script>
+      setTimeout(function () {
+        var recovery = document.getElementById("startup-recovery");
+        if (recovery) recovery.hidden = false;
+      }, 45000);
+    </script>
+    <script type="module" src="/src/index.react.tsx"></script>
+  </body>
+</html>

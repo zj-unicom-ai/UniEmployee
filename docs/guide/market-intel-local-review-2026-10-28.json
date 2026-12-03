@@ -1,0 +1,358 @@
+{
+  "tenant_id": "default",
+  "since": "2026-07-28",
+  "review_version": "codex-local-document-review-v1",
+  "llm_called": false,
+  "documents_reviewed": 1446,
+  "counts": [
+    {
+      "status": "needs_review",
+      "decision": "needs_review",
+      "topic_id": "ai-frontier",
+      "count": 10
+    },
+    {
+      "status": "needs_review",
+      "decision": "needs_review",
+      "topic_id": "embodied-intelligence",
+      "count": 1
+    },
+    {
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "topic_id": "ai-frontier",
+      "count": 1124
+    },
+    {
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "topic_id": "embodied-intelligence",
+      "count": 134
+    },
+    {
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "topic_id": "policy-analysis",
+      "count": 5
+    },
+    {
+      "status": "source_attributed",
+      "decision": "duplicate_linked",
+      "topic_id": "ai-frontier",
+      "count": 19
+    },
+    {
+      "status": "source_attributed",
+      "decision": "duplicate_linked",
+      "topic_id": "embodied-intelligence",
+      "count": 1
+    },
+    {
+      "status": "triaged",
+      "decision": "excluded",
+      "topic_id": "",
+      "count": 140
+    },
+    {
+      "status": "triaged",
+      "decision": "excluded",
+      "topic_id": "ai-frontier",
+      "count": 12
+    }
+  ],
+  "created_by_topic_category": [
+    {
+      "topic_id": "ai-frontier",
+      "category_id": "ai-agents",
+      "created": 205
+    },
+    {
+      "topic_id": "ai-frontier",
+      "category_id": "ai-applications",
+      "created": 48
+    },
+    {
+      "topic_id": "ai-frontier",
+      "category_id": "ai-ecosystem",
+      "created": 79
+    },
+    {
+      "topic_id": "ai-frontier",
+      "category_id": "compute-infrastructure",
+      "created": 95
+    },
+    {
+      "topic_id": "ai-frontier",
+      "category_id": "foundation-models",
+      "created": 602
+    },
+    {
+      "topic_id": "ai-frontier",
+      "category_id": "multimodal-ai",
+      "created": 95
+    },
+    {
+      "topic_id": "embodied-intelligence",
+      "category_id": "dexterous-manipulation-whole-body",
+      "created": 25
+    },
+    {
+      "topic_id": "embodied-intelligence",
+      "category_id": "embodied-models",
+      "created": 1
+    },
+    {
+      "topic_id": "embodied-intelligence",
+      "category_id": "evaluation-safety-agent-integration",
+      "created": 10
+    },
+    {
+      "topic_id": "embodied-intelligence",
+      "category_id": "robot-commercialization",
+      "created": 1
+    },
+    {
+      "topic_id": "embodied-intelligence",
+      "category_id": "robot-learning-data",
+      "created": 15
+    },
+    {
+      "topic_id": "embodied-intelligence",
+      "category_id": "robot-platforms",
+      "created": 32
+    },
+    {
+      "topic_id": "embodied-intelligence",
+      "category_id": "simulation-training-toolchain",
+      "created": 13
+    },
+    {
+      "topic_id": "embodied-intelligence",
+      "category_id": "vla-embodied-reasoning",
+      "created": 11
+    },
+    {
+      "topic_id": "embodied-intelligence",
+      "category_id": "world-model-spatial-intelligence",
+      "created": 26
+    },
+    {
+      "topic_id": "policy-analysis",
+      "category_id": "regulation-compliance",
+      "created": 4
+    },
+    {
+      "topic_id": "policy-analysis",
+      "category_id": "standards-certification",
+      "created": 1
+    }
+  ],
+  "applied_quality_status_counts": {
+    "source_attributed": 1283,
+    "triaged": 152,
+    "needs_review": 11
+  },
+  "errors": [],
+  "sample_decisions": [
+    {
+      "document_id": "md_8c199ba469d5471f8ea3cb85fbfc9f1f",
+      "title": "\"No human at the helm\": Delaware plan would let AI agents run entire businesses",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "policy-analysis",
+      "category_id": "regulation-compliance",
+      "scope": "feed_body_excerpt"
+    },
+    {
+      "document_id": "md_ae68fc8bfdf0492e9fc0894d84d88038",
+      "title": "Anthropic IPO warns its AI could blackmail people, become sentient, end humanity",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "ai-ecosystem",
+      "scope": "feed_body_excerpt"
+    },
+    {
+      "document_id": "md_80ea6cb33e724b64b576a84fecd4cb3c",
+      "title": "Fix evaluation bias to unlock better models on Amazon Bedrock | Artificial Intelligence",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "foundation-models",
+      "scope": "article_body"
+    },
+    {
+      "document_id": "md_da56368e499d4b45bd6a8d3c58cd4bba",
+      "title": "Exowatt beats frontier models on accuracy with SageMaker serverless model customization | Artificial Intelligence",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "foundation-models",
+      "scope": "article_body"
+    },
+    {
+      "document_id": "md_6669601f309e498a96a2c65b6237e485",
+      "title": "DeepMind unveils Genie 4 world model promising more realistic physics and humans",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "foundation-models",
+      "scope": "feed_body_excerpt"
+    },
+    {
+      "document_id": "md_33ac532d39624913a5bb37663faf9162",
+      "title": "Fleet-wide computer vision lifecycle at the edge with SageMaker SDK v3 | Artificial Intelligence",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "multimodal-ai",
+      "scope": "article_body"
+    },
+    {
+      "document_id": "md_09eca004277b424784d18095d4c88033",
+      "title": "Groundhog Day for AI agents: Prompt caching patterns for using OpenAI models on Amazon Bedrock | Artificial Intelligence",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "ai-agents",
+      "scope": "article_body"
+    },
+    {
+      "document_id": "md_b5f9ed85bb9c4f1fa9e303674609788a",
+      "title": "ICE plan to buy robot dogs spurs protest from hundreds of Boston Dynamics employees",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "embodied-intelligence",
+      "category_id": "robot-platforms",
+      "scope": "feed_body_excerpt"
+    },
+    {
+      "document_id": "md_6d0ac470c8e145a6bffb2934bc400857",
+      "title": "Build agentic retrieval on a Managed Amazon Bedrock Knowledge Base with CDK | Artificial Intelligence",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "ai-agents",
+      "scope": "article_body"
+    },
+    {
+      "document_id": "md_4ebd09ec7a48416e8c3b87cc5f076b73",
+      "title": "Highway thieves are spoofing GPS to steal millions in data center-bound cargo",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "compute-infrastructure",
+      "scope": "feed_body_excerpt"
+    },
+    {
+      "document_id": "md_804b3cce89994af78720d9f25fa34381",
+      "title": "Multi-Turn Reinforcement Learning on Amazon SageMaker AI: A hands-on guide | Artificial Intelligence",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "ai-agents",
+      "scope": "article_body"
+    },
+    {
+      "document_id": "md_6e4b2493cad0458b86e279bd87bc378b",
+      "title": "Orchestrating SageMaker AI endpoint auto scaling with AWS CDK | Artificial Intelligence",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "ai-applications",
+      "scope": "article_body"
+    },
+    {
+      "document_id": "md_e7fe6f0df8314b3eb4dfbb7490fe17a7",
+      "title": "How Bayer Crop Science built an agentic decision engine on Amazon Bedrock AgentCore with AWS Unified Operations | Artificial Intelligence",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "ai-agents",
+      "scope": "article_body"
+    },
+    {
+      "document_id": "md_85ae0ab261384fb69ebe3b69aa646651",
+      "title": "Intel gets waiver after worries fuzzy US ban on foreign-made robots may hit fabs",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "embodied-intelligence",
+      "category_id": "robot-platforms",
+      "scope": "feed_body_excerpt"
+    },
+    {
+      "document_id": "md_b450eab153e24bad9877941f786cd317",
+      "title": "Latest open artifacts (#25): DeepSeek V4.1 Flash 1017, American-made models, and new regulatory controls in the US & China",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "policy-analysis",
+      "category_id": "regulation-compliance",
+      "scope": "article_body"
+    },
+    {
+      "document_id": "md_689bf457a58e43008b19802e36de8955",
+      "title": "Meta shakes up the frontiers, open and closed",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "foundation-models",
+      "scope": "article_body"
+    },
+    {
+      "document_id": "md_f567eed4f608416f963f446615f8008b",
+      "title": "OpenAI's latest AI models are coming to Google Cloud and Antigravity",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "foundation-models",
+      "scope": "feed_body_excerpt"
+    },
+    {
+      "document_id": "md_8f7259fce0e74391bdabdc2a40324aee",
+      "title": "Announcing new ways to customize models with SageMaker AI, without managing GPUs | Artificial Intelligence",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "compute-infrastructure",
+      "scope": "article_body"
+    },
+    {
+      "document_id": "md_bec5ecae556547be8f2c01b0e74f1856",
+      "title": "Judge rejects Trump’s wild claim EPA can dismiss data center pollution lawsuits",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "policy-analysis",
+      "category_id": "regulation-compliance",
+      "scope": "feed_body_excerpt"
+    },
+    {
+      "document_id": "md_5affe36a430e44bf974500013e597976",
+      "title": "Write your own training loop — without managing GPUs — with Amazon SageMaker training session APIs | Artificial Intelligence",
+      "status": "source_attributed",
+      "decision": "create_observation",
+      "reason": "来源、日期、主题分类与本地保存的原文/摘要引文均已核对",
+      "topic_id": "ai-frontier",
+      "category_id": "foundation-models",
+      "scope": "article_body"
+    }
+  ]
+}

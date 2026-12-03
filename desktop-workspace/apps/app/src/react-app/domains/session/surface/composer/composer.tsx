@@ -1,0 +1,1656 @@
+/** @jsxImportSource react */
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import type { Agent } from "@opencode-ai/sdk/v2/client";
+import { Cloud, Monitor, Check, ChevronDown, FileText, RefreshCw, Terminal, Zap } from "lucide-react";
+import { ComposerSendButton } from "./composer-send-button";
+import fuzzysort from "fuzzysort";
+import { toast } from "@/components/ui/sonner";
+import type { CloudImportedPlugin, CloudImportedPluginFile } from "@/app/cloud/import-state";
+import type { ComposerAttachment, McpServerEntry, McpStatus, McpStatusMap, ModelOption, ModelRef, SkillCard, SlashCommandOption } from "@/app/types";
+import { t } from "@/i18n";
+import { useComposerStateStore } from "../composer-state-store";
+import {
+  composerConfigureSectionForMenu,
+  isLibraryCommand,
+  slugifyLibraryItemName,
+  type ComposerSettingsSection,
+} from "@/react-app/domains/settings/library";
+import { ModelSelect } from "@/components/model-select";
+import { ImageLightbox } from "@/components/chat/image-lightbox";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { LexicalPromptEditor, syncAttachmentChipStatus, type ComposerAttachmentToken, type LexicalPromptEditorHandle } from "./editor";
+import { COMPUTER_MENTIONS } from "./computer-mentions";
+import type { ComposerMentionKind } from "./mention-encoding";
+import {
+  connectSkillSlashCommandOptions,
+  getSlashCommandQuery,
+  skillSlashCommandName,
+  type ComposerSlashCommandOption,
+} from "./slash-command";
+import { encodeConnectSkillToken } from "./connect-skill-token";
+import { FILE_URL_RE, HTTP_URL_RE, type PastedTextChip } from "./pasted-text";
+import { loadSessionConnectCapabilities } from "@/react-app/domains/connections/cloud-inventory-cache";
+import { useOrgMcpConnections } from "@/react-app/domains/connections/use-org-mcp-connections";
+import {
+  composerConnectionSignIn,
+  mergeComposerConnectionInventory,
+} from "./composer-connections";
+import { DevProfiler } from "@/react-app/shell/dev-profiler";
+import { encodeConnectorToken } from "./connector-token";
+import { ComposerPlusMenu, type ComposerPlusMenuPick } from "./composer-plus-menu";
+import { ComposerSuggestionMenu, composerSuggestionRowClass } from "./composer-suggestion-menu";
+import type { PlusMenuAgent, PlusMenuConnector, PlusMenuEmployee, PlusMenuSection } from "./composer-plus-menu-model";
+import { connectionDiagnosticHistory, type ConnectionDiagnosticSource, type SendDiagnosticReason } from "@/app/lib/connection-diagnostic-history";
+import { composerDiagnosticBlockers } from "./composer-diagnostics";
+import { resolveComposerSubmit } from "./composer-submit";
+import { ModelRecoveryNote } from "./model-recovery-note";
+import { modelRecoveryChatKey, useModelRecoveryStore } from "../model-recovery-store";
+import { useNativeDictation } from "@openwork/ui/react";
+import { startNativeDictation } from "./start-native-dictation";
+import { useDesktopSpeechDictation } from "./desktop-speech-dictation";
+import { markFeatureUsed } from "@/app/lib/den";
+import { isDesktopRuntime } from "@/app/lib/runtime-env";
+import { NativeDictationControl } from "./native-dictation-control";
+import { useSessionReferencesMaybe, type SessionReferenceCandidate } from "@/components/chat/session-reference-context";
+import { formatRelativeTime } from "@/app/utils";
+import { filterSessionReferenceCandidates } from "./session-reference-search";
+import { resolveExtensionIconSrc } from "@/react-app/design-system/extension-icon-src";
+
+type MentionItem = {
+  id: string;
+  kind: ComposerMentionKind;
+  value: string;
+  label: string;
+  description?: string;
+};
+
+
+type ComposerProps = {
+  draft: string;
+  mentions: Record<string, ComposerMentionKind>;
+  onDraftChange: (value: string) => void;
+  onSend: () => void | Promise<void>;
+  onSteer: () => void | Promise<void>;
+  onQueue: () => void | Promise<void>;
+  onStop: () => void | Promise<void>;
+  busy: boolean;
+  childConversation?: boolean;
+  editing?: boolean;
+  stopping?: boolean;
+  steering: boolean;
+  followUpDefault?: "queue" | "steer";
+  submissionPreparing: boolean;
+  submissionPreparingLabel?: string;
+  queuedCount: number;
+  disabled: boolean;
+  disabledReasons?: readonly SendDiagnosticReason[];
+  preparingReasons?: readonly SendDiagnosticReason[];
+  modelUnavailable?: boolean;
+  modelUnavailableMessage?: string | null;
+  modelRecoveryScope?: string;
+  organizationModelsEmpty?: boolean;
+  statusLabel: string;
+  modelPickerOpen: boolean;
+  selectedModel: ModelRef;
+  modelOptions?: readonly ModelOption[];
+  sessionId?: string;
+  openWorkModelsEntitled?: boolean;
+  openWorkModelsSyncing?: boolean;
+  onRefreshOrganizationModels?: () => void | Promise<void>;
+  onModelPickerOpenChange: (open: boolean) => void;
+  onModelChange: (model: ModelRef, variant?: string | null) => void;
+  attachments: ComposerAttachment[];
+  onAttachFiles: (files: File[], draftOffset?: number) => void;
+  onRemoveAttachment: (id: string) => void;
+  attachmentsEnabled: boolean;
+  attachmentsUploading?: boolean;
+  attachmentsDisabledReason: string | null;
+  modelVariantLabel: string;
+  modelVariant: string | null;
+  modelBehaviorOptions?: { value: string | null; label: string }[];
+  onModelVariantChange: (value: string | null) => void;
+  modelSelectionPending?: boolean;
+  agentLabel: string;
+  selectedAgent: string | null;
+  listAgents: () => Promise<Agent[]>;
+  onSelectAgent: (agent: string | null) => void;
+  employees?: PlusMenuEmployee[];
+  onSelectEmployee?: (employeeId: string | null) => void;
+  listCommands: () => Promise<SlashCommandOption[]>;
+  listSkills?: () => Promise<SkillCard[]>;
+  skills?: SkillCard[];
+  listMcp?: () => Promise<{ servers: McpServerEntry[]; statuses: McpStatusMap; status: string | null }>;
+  mcpServers?: McpServerEntry[];
+  mcpStatus?: string | null;
+  mcpStatuses?: McpStatusMap;
+  listImportedPlugins?: () => Promise<CloudImportedPlugin[]>;
+  importedPlugins?: CloudImportedPlugin[];
+  onOpenSettingsSection?: (section: ComposerSettingsSection) => void;
+  recentFiles: string[];
+  searchFiles: (query: string) => Promise<string[]>;
+  onInsertMention: (kind: ComposerMentionKind, value: string, draft?: string) => void;
+  inputHistory?: string[];
+  followUpSuggestion?: string | null;
+  onPasteText: (text: string, draftOffset?: number) => void;
+  onUnsupportedFileLinks: (links: string[]) => void;
+  pastedText: PastedTextChip[];
+  onExpandPastedText: (id: string) => void;
+  onRemovePastedText: (id: string) => void;
+  draftScopeKey?: string;
+  compactTopSpacing?: boolean;
+  flush?: boolean;
+  topAccessory?: ReactNode;
+  runModeControl?: ReactNode;
+  sandboxModeControl?: ReactNode;
+  contextControl?: ReactNode;
+};
+
+const FLUSH_PROMPT_EVENT = "openwork:flushPromptDraft";
+const FOCUS_PROMPT_EVENT = "openwork:focusPrompt";
+let lastFocusedComposerRoot: HTMLElement | null = null;
+const DEFAULT_AGENT_NAME = "openwork";
+
+function isNonDefaultAgent(agent: Agent) {
+  return agent.name !== DEFAULT_AGENT_NAME;
+}
+
+function parseClipboardUriList(clipboard: DataTransfer) {
+  const raw = clipboard.getData("text/uri-list") ?? "";
+  if (!raw.trim()) return [];
+  const links: string[] = [];
+  const seen = new Set<string>();
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    if (!FILE_URL_RE.test(trimmed) && !HTTP_URL_RE.test(trimmed)) continue;
+    const normalized = encodeURI(trimmed);
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    links.push(normalized);
+  }
+  return links;
+}
+
+function isImageAttachment(attachment: ComposerAttachment) {
+  return attachment.kind === "image" || attachment.mimeType.startsWith("image/");
+}
+
+function mcpEntryStatus(entry: McpServerEntry, statuses: McpStatusMap | undefined) {
+  if (!statuses) return undefined;
+  if (entry.id && statuses[entry.id]) return statuses[entry.id];
+  return statuses[entry.name];
+}
+
+function plusMenuConnectorNote(status: McpStatus | undefined) {
+  if (!status) return null;
+  switch (status.status) {
+    case "disabled":
+      return t("mcp.friendly_status_paused");
+    case "failed":
+    case "needs_client_registration":
+      return t("mcp.friendly_status_issue");
+    default:
+      return null;
+  }
+}
+
+function pluginSlashCommandName(file: CloudImportedPluginFile) {
+  const path = file.path.trim();
+  if (file.objectType === "command") {
+    const command = path.match(/^\.opencode\/(?:command|commands)\/(.+)\.md$/i)?.[1];
+    return command?.trim() || null;
+  }
+  if (file.objectType === "skill") {
+    const skill = path.match(/^\.opencode\/(?:skill|skills)\/(?:[^/]+\/)?([^/]+)\/SKILL\.md$/i)?.[1];
+    return skill?.trim() || null;
+  }
+  return null;
+}
+
+export const ReactSessionComposer = memo(function ReactSessionComposer(props: ComposerProps) {
+  const latestProps = useRef(props);
+  latestProps.current = props;
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const orgMcp = useOrgMcpConnections();
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [agentMenuOpen, setAgentMenuOpen] = useState(false);
+  const [refreshingOrganizationModels, setRefreshingOrganizationModels] = useState(false);
+  const [commands, setCommands] = useState<SlashCommandOption[]>([]);
+  const [commandsLoading, setCommandsLoading] = useState(false);
+  const [skillsLoading, setSkillsLoading] = useState(false);
+  const [skills, setSkills] = useState<SkillCard[]>(props.skills ?? []);
+  const [importedPlugins, setImportedPlugins] = useState<CloudImportedPlugin[]>(props.importedPlugins ?? []);
+  const [pluginsLoading, setPluginsLoading] = useState(false);
+  const [slashOpen, setSlashOpen] = useState(false);
+  const [toolMenuOpen, setToolMenuOpen] = useState(false);
+  const [plusMenuQuery, setPlusMenuQuery] = useState("");
+  const [workspaceFileResults, setWorkspaceFileResults] = useState<string[]>([]);
+  const [mentionItems, setMentionItems] = useState<MentionItem[]>([]);
+  const [activeMentionQuery, setActiveMentionQuery] = useState<string | null>(null);
+  const [mentionOpen, setMentionOpen] = useState(false);
+  const [activeSessionTrigger, setActiveSessionTrigger] = useState<{ query: string; offset: number } | null>(null);
+  const [sessionMenuDismissedAt, setSessionMenuDismissedAt] = useState<number | null>(null);
+  const sessionReferences = useSessionReferencesMaybe();
+  const sessionReferencesEnabled = Boolean(sessionReferences);
+  const [menuIndex, setMenuIndex] = useState(0);
+  const menuItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const commandsCacheRef = useRef<SlashCommandOption[] | null>(null);
+  const commandsRequestRef = useRef<Promise<SlashCommandOption[]> | null>(null);
+  const skillsRequestRef = useRef<Promise<SkillCard[]> | null>(null);
+  const commandsLoadVersionRef = useRef(0);
+  const listCommandsRef = useRef(props.listCommands);
+  const listSkillsRef = useRef(props.listSkills);
+  const listImportedPluginsRef = useRef(props.listImportedPlugins);
+  const listMcpRef = useRef(props.listMcp);
+  const toolMenuLoadRef = useRef({
+    openId: 0,
+    commands: false,
+    skills: false,
+    plugins: false,
+    mcps: false,
+  });
+  const [commandsLoaded, setCommandsLoaded] = useState(false);
+  const [skillsLoaded, setSkillsLoaded] = useState(Boolean(props.skills?.length));
+  const [pluginsLoaded, setPluginsLoaded] = useState(Boolean(props.importedPlugins?.length));
+  const [mcpLoaded, setMcpLoaded] = useState(Boolean(props.mcpServers?.length));
+  const [mcpLoading, setMcpLoading] = useState(false);
+  const [dropzoneActive, setDropzoneActive] = useState(false);
+  const editorRef = useRef<LexicalPromptEditorHandle | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const imeComposingRef = useRef(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const speechDictation = useDesktopSpeechDictation();
+  const dictationInput = () => rootRef.current?.querySelector<HTMLElement>("[contenteditable='true']") ?? null;
+  const dictation = useNativeDictation({
+    enabled: true,
+    scope: props.sessionId,
+    text: props.draft,
+    onText: props.onDraftChange,
+    selection: () => editorRef.current?.draftSelectionRange() ?? { start: props.draft.length, end: props.draft.length },
+    focusInput: () => dictationInput()?.focus(),
+    startNative: isDesktopRuntime() ? startNativeDictation : undefined,
+    nativeTitle: t("desktop.dictate_message"),
+    ...speechDictation,
+  });
+  const voiceSubmissionPending = useRef(false);
+  const [dictationSubmitting, setDictationSubmitting] = useState(false);
+  const prepareVoiceSubmission = async () => {
+    if (voiceSubmissionPending.current) return null;
+    if (dictation.localRecording && dictation.state === "starting") return null;
+    const scope = latestProps.current.sessionId;
+    voiceSubmissionPending.current = true;
+    if (dictation.localRecording) setDictationSubmitting(true);
+    try {
+      const text = dictation.localRecording ? await dictation.finish() : dictation.commit();
+      const current = latestProps.current;
+      if (text === null || current.sessionId !== scope) return null;
+      if (text !== current.draft) flushSync(() => current.onDraftChange(text));
+      return latestProps.current;
+    } finally {
+      voiceSubmissionPending.current = false;
+      if (dictation.localRecording) setDictationSubmitting(false);
+    }
+  };
+  const draftRef = useRef(props.draft);
+  useEffect(() => {
+    draftRef.current = props.draft;
+  }, [props.draft]);
+
+  const [escapeArmed, setEscapeArmed] = useState(false);
+  const escapeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const disarmEscape = useCallback(() => {
+    if (escapeTimerRef.current) {
+      clearTimeout(escapeTimerRef.current);
+      escapeTimerRef.current = null;
+    }
+    setEscapeArmed(false);
+  }, []);
+
+  useEffect(() => {
+    if (!props.busy) disarmEscape();
+  }, [props.busy, disarmEscape]);
+
+  useEffect(() => {
+    if (props.steering && props.modelPickerOpen) {
+      props.onModelPickerOpenChange(false);
+    }
+  }, [props.modelPickerOpen, props.onModelPickerOpenChange, props.steering]);
+
+  const handleRefreshOrganizationModels = useCallback(async () => {
+    if (!props.onRefreshOrganizationModels || refreshingOrganizationModels) return;
+
+    setRefreshingOrganizationModels(true);
+    try {
+      await props.onRefreshOrganizationModels();
+    } catch {
+      toast.error(t("models.refresh_organization_models_failed"));
+    } finally {
+      setRefreshingOrganizationModels(false);
+    }
+  }, [props.onRefreshOrganizationModels, refreshingOrganizationModels]);
+
+  const historyPosRef = useRef<number | null>(null);
+  const historyExpectedRef = useRef<string | null>(null);
+  const historyStashRef = useRef("");
+
+  useEffect(() => {
+    if (historyPosRef.current === null) return;
+    if (props.draft !== historyExpectedRef.current) {
+      historyPosRef.current = null;
+      historyExpectedRef.current = null;
+    }
+  }, [props.draft]);
+
+  useEffect(() => () => {
+    if (escapeTimerRef.current) clearTimeout(escapeTimerRef.current);
+  }, []);
+
+  const handleEditorSubmit = useCallback(async (options: { queue: boolean }) => {
+    const current = await prepareVoiceSubmission();
+    if (!current) return;
+    const action = resolveComposerSubmit({
+      hasContent: current.draft.trim().length > 0 || current.attachments.length > 0,
+      disabled: current.disabled,
+      busy: current.busy && !current.childConversation,
+      editing: Boolean(current.editing),
+      stopping: Boolean(current.stopping),
+      submissionPreparing: current.submissionPreparing,
+      modifier: options.queue,
+      followUpDefault: current.followUpDefault,
+    });
+    if (action === "send") void current.onSend();
+    else if (action === "steer") void current.onSteer();
+    else if (action === "queue") void current.onQueue();
+  }, [dictation, props.childConversation, props.busy, props.disabled, props.editing, props.draft, props.attachments, props.onSend, props.onSteer, props.onQueue, props.submissionPreparing, props.stopping]);
+
+  const showStop = props.busy && !props.editing;
+
+  const slashCommandQuery = getSlashCommandQuery(props.draft);
+  const slashOpenNext = slashCommandQuery !== null;
+  const slashQuery = slashCommandQuery ?? "";
+  const mentionOpenNext = activeMentionQuery !== null;
+  const mentionQuery = activeMentionQuery ?? "";
+  const nonDefaultAgents = useMemo(() => agents.filter(isNonDefaultAgent), [agents]);
+  const showAgentPicker = props.selectedAgent !== null;
+
+  useEffect(() => {
+    setSlashOpen(slashOpenNext);
+    setMenuIndex(0);
+  }, [slashOpenNext, slashQuery]);
+
+  useEffect(() => {
+    setMentionOpen(mentionOpenNext);
+    setMenuIndex(0);
+  }, [mentionOpenNext, mentionQuery]);
+
+  const handleSessionTriggerChange = useCallback((next: { query: string; offset: number } | null) => {
+    setActiveSessionTrigger((current) => (
+      current?.query === next?.query && current?.offset === next?.offset ? current : next
+    ));
+  }, []);
+  const sessionTriggerActive = sessionReferencesEnabled && activeSessionTrigger !== null;
+  const sessionQuery = activeSessionTrigger?.query ?? "";
+  useEffect(() => {
+    if (!sessionTriggerActive) setSessionMenuDismissedAt(null);
+  }, [sessionTriggerActive]);
+  const sessionMenuOpen = sessionTriggerActive && activeSessionTrigger.offset !== sessionMenuDismissedAt;
+  const dismissSessionMenu = () => setSessionMenuDismissedAt(activeSessionTrigger?.offset ?? null);
+  useEffect(() => {
+    if (sessionMenuOpen) setMenuIndex(0);
+  }, [sessionMenuOpen, sessionQuery]);
+
+  useEffect(() => {
+    if (!agentMenuOpen && !toolMenuOpen) return;
+    void props.listAgents().then(setAgents).catch(() => setAgents([]));
+  }, [agentMenuOpen, toolMenuOpen, props.listAgents]);
+
+  useEffect(() => {
+    if (!showAgentPicker) setAgentMenuOpen(false);
+  }, [showAgentPicker]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void props.listAgents().then((next) => {
+      if (!cancelled) setAgents(next);
+    }).catch(() => {
+      if (!cancelled) setAgents([]);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [props.listAgents]);
+
+  useEffect(() => {
+    setSkills(props.skills ?? []);
+  }, [props.skills]);
+
+  useEffect(() => {
+    setImportedPlugins(props.importedPlugins ?? []);
+  }, [props.importedPlugins]);
+
+  useEffect(() => {
+    listCommandsRef.current = props.listCommands;
+  }, [props.listCommands]);
+
+  useEffect(() => {
+    listSkillsRef.current = props.listSkills;
+  }, [props.listSkills]);
+
+  useEffect(() => {
+    listImportedPluginsRef.current = props.listImportedPlugins;
+  }, [props.listImportedPlugins]);
+
+  useEffect(() => {
+    listMcpRef.current = props.listMcp;
+  }, [props.listMcp]);
+
+  useEffect(() => {
+    commandsLoadVersionRef.current += 1;
+    commandsCacheRef.current = null;
+    commandsRequestRef.current = null;
+  }, [props.listCommands]);
+
+  const loadCommands = useCallback(() => {
+    if (commandsCacheRef.current !== null) {
+      return Promise.resolve(commandsCacheRef.current);
+    }
+    if (commandsRequestRef.current) {
+      return commandsRequestRef.current;
+    }
+    const version = commandsLoadVersionRef.current;
+    const request = listCommandsRef.current().then((next) => {
+      if (commandsLoadVersionRef.current === version) {
+        commandsCacheRef.current = next;
+      }
+      return next;
+    }).finally(() => {
+      if (commandsLoadVersionRef.current === version) {
+        commandsRequestRef.current = null;
+      }
+    });
+    commandsRequestRef.current = request;
+    return request;
+  }, []);
+
+  const loadSkills = useCallback(() => {
+    if (skillsRequestRef.current) return skillsRequestRef.current;
+    const listSkills = listSkillsRef.current;
+    if (!listSkills) return Promise.resolve([]);
+    const request = listSkills().finally(() => {
+      if (skillsRequestRef.current === request) skillsRequestRef.current = null;
+    });
+    skillsRequestRef.current = request;
+    return request;
+  }, []);
+
+  useEffect(() => {
+    if (!toolMenuOpen) return;
+    toolMenuLoadRef.current = {
+      openId: toolMenuLoadRef.current.openId + 1,
+      commands: false,
+      skills: false,
+      plugins: false,
+      mcps: false,
+    };
+    setCommandsLoaded(false);
+    setSkillsLoaded(Boolean(props.skills?.length));
+    setPluginsLoaded(Boolean(props.importedPlugins?.length));
+    setMcpLoaded(Boolean(props.mcpServers?.length));
+  }, [toolMenuOpen]);
+
+  useEffect(() => {
+    if (!slashOpen && !toolMenuOpen) return;
+    const openId = toolMenuLoadRef.current.openId;
+    if (toolMenuOpen && toolMenuLoadRef.current.commands) return;
+    if (toolMenuOpen) toolMenuLoadRef.current.commands = true;
+    let cancelled = false;
+    const cached = commandsCacheRef.current;
+    if (cached !== null) {
+      setCommands(cached);
+      setCommandsLoading(false);
+      if (toolMenuOpen && toolMenuLoadRef.current.openId === openId) setCommandsLoaded(true);
+      return () => {
+        cancelled = true;
+      };
+    }
+    setCommandsLoading(true);
+    void loadCommands()
+      .then((next) => {
+        if (!cancelled) {
+          setCommands(next);
+          if (toolMenuOpen && toolMenuLoadRef.current.openId === openId) setCommandsLoaded(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCommands([]);
+          if (toolMenuOpen && toolMenuLoadRef.current.openId === openId) setCommandsLoaded(true);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setCommandsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [slashOpen, toolMenuOpen, loadCommands]);
+
+  useEffect(() => {
+    if (!mentionOpen) return;
+    let cancelled = false;
+    setMentionItems(COMPUTER_MENTIONS);
+    void Promise.all([
+      props.listAgents().catch(() => []),
+      props.searchFiles(mentionQuery).catch(() => []),
+    ]).then(([agentList, files]) => {
+      if (cancelled) return;
+      const recent = props.recentFiles.slice(0, 8);
+      const next: MentionItem[] = [
+        ...COMPUTER_MENTIONS,
+        ...agentList.map((agent) => ({ id: `agent:${agent.name}`, kind: "agent" as const, value: agent.name, label: agent.name })),
+        ...recent.map((file) => ({ id: `file:${file}`, kind: "file" as const, value: file, label: file })),
+        ...files.filter((file) => !recent.includes(file)).map((file) => ({ id: `file:${file}`, kind: "file" as const, value: file, label: file })),
+      ];
+      setMentionItems(next);
+    }).catch(() => {
+      if (!cancelled) setMentionItems(COMPUTER_MENTIONS);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mentionOpen, mentionQuery, props.listAgents, props.recentFiles, props.searchFiles]);
+
+  useEffect(() => {
+    if (!toolMenuOpen) {
+      setPlusMenuQuery("");
+      setWorkspaceFileResults([]);
+      return;
+    }
+    const query = plusMenuQuery.trim();
+    if (query.length < 2) {
+      setWorkspaceFileResults([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void props.searchFiles(query)
+        .then((files) => {
+          if (!cancelled) setWorkspaceFileResults(files);
+        })
+        .catch(() => {
+          if (!cancelled) setWorkspaceFileResults([]);
+        });
+    }, 200);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [plusMenuQuery, props.searchFiles, toolMenuOpen]);
+
+  useEffect(() => {
+    if (!toolMenuOpen) return;
+    const openId = toolMenuLoadRef.current.openId;
+    const listImportedPlugins = listImportedPluginsRef.current;
+    if (listImportedPlugins && !toolMenuLoadRef.current.plugins) {
+      let cancelled = false;
+      toolMenuLoadRef.current.plugins = true;
+      setPluginsLoading(true);
+      void listImportedPlugins()
+        .then((next) => {
+          if (!cancelled && toolMenuLoadRef.current.openId === openId) {
+            setImportedPlugins(next);
+            setPluginsLoaded(true);
+          }
+        })
+        .catch(() => {
+          if (!cancelled && toolMenuLoadRef.current.openId === openId) {
+            setImportedPlugins([]);
+            setPluginsLoaded(true);
+          }
+        })
+        .finally(() => {
+          if (!cancelled && toolMenuLoadRef.current.openId === openId) setPluginsLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+    return undefined;
+  }, [toolMenuOpen]);
+
+  useEffect(() => {
+    if (!toolMenuOpen) return;
+    const openId = toolMenuLoadRef.current.openId;
+    const listMcp = listMcpRef.current;
+    if (listMcp && !toolMenuLoadRef.current.mcps) {
+      let cancelled = false;
+      toolMenuLoadRef.current.mcps = true;
+      setMcpLoading(true);
+      void listMcp()
+        .then(() => {
+          if (!cancelled && toolMenuLoadRef.current.openId === openId) setMcpLoaded(true);
+        })
+        .catch(() => {
+          if (!cancelled && toolMenuLoadRef.current.openId === openId) setMcpLoaded(true);
+        })
+        .finally(() => {
+          if (!cancelled && toolMenuLoadRef.current.openId === openId) setMcpLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (!listMcp) setMcpLoaded(true);
+    return undefined;
+  }, [toolMenuOpen]);
+
+  useEffect(() => {
+    if (!toolMenuOpen) return;
+    void orgMcp.refresh();
+  }, [orgMcp.refresh, toolMenuOpen]);
+
+  const connectingId = orgMcp.connectingId;
+  const connectingIdRef = useRef(connectingId);
+  useEffect(() => {
+    const previous = connectingIdRef.current;
+    connectingIdRef.current = connectingId;
+    if (!previous || connectingId) return;
+    void listMcpRef.current?.();
+    void loadSessionConnectCapabilities();
+  }, [connectingId]);
+
+  useEffect(() => {
+    if (!toolMenuOpen || !orgMcp.error) return;
+    toast.warning(orgMcp.error);
+  }, [orgMcp.error, toolMenuOpen]);
+
+  useEffect(() => {
+    if (!slashOpen && !toolMenuOpen) return;
+    const openId = toolMenuLoadRef.current.openId;
+    if (!toolMenuOpen || !toolMenuLoadRef.current.skills) {
+      let cancelled = false;
+      if (toolMenuOpen) toolMenuLoadRef.current.skills = true;
+      setSkillsLoading(true);
+      void loadSkills()
+        .then((next) => {
+          if (!cancelled && (!toolMenuOpen || toolMenuLoadRef.current.openId === openId)) {
+            setSkills(next);
+            setSkillsLoaded(true);
+          }
+        })
+        .catch(() => {
+          if (!cancelled && (!toolMenuOpen || toolMenuLoadRef.current.openId === openId)) {
+            setSkills([]);
+            setSkillsLoaded(true);
+          }
+        })
+        .finally(() => {
+          if (!cancelled && (!toolMenuOpen || toolMenuLoadRef.current.openId === openId)) setSkillsLoading(false);
+        });
+      return () => {
+        cancelled = true;
+        if (toolMenuOpen && toolMenuLoadRef.current.openId === openId) {
+          toolMenuLoadRef.current.skills = false;
+        }
+      };
+    }
+    return undefined;
+  }, [loadSkills, slashOpen, toolMenuOpen]);
+
+  const slashItems = useMemo<ComposerSlashCommandOption[]>(
+    () => [...commands, ...connectSkillSlashCommandOptions(skills)],
+    [commands, skills],
+  );
+  const slashFiltered = useMemo(() => {
+    if (!slashOpen) return [];
+    if (!slashQuery) return slashItems.slice(0, 8);
+    return fuzzysort.go(slashQuery, slashItems, { keys: ["name", "description"], limit: 8 }).map((entry) => entry.obj);
+  }, [slashItems, slashOpen, slashQuery]);
+  const mentionFiltered = useMemo(() => {
+    if (!mentionOpen) return [];
+    if (!mentionQuery) return mentionItems.slice(0, 8);
+    return fuzzysort.go(mentionQuery, mentionItems, { keys: ["label"], limit: 8 }).map((entry) => entry.obj);
+  }, [mentionItems, mentionOpen, mentionQuery]);
+  const sessionFiltered = useMemo(() => {
+    if (!sessionMenuOpen || !sessionReferences) return [];
+    return filterSessionReferenceCandidates(sessionReferences.candidates(), sessionQuery, { excludeSessionId: props.sessionId });
+  }, [props.sessionId, sessionMenuOpen, sessionQuery, sessionReferences]);
+  const pastedTextTokens = useMemo(
+    () => props.pastedText.map((item) => ({ label: item.label, lines: item.lines, text: item.text })),
+    [props.pastedText],
+  );
+  const attachmentTokens = useMemo<ComposerAttachmentToken[]>(
+    () => props.attachments.map((attachment) => ({
+      id: attachment.id,
+      name: attachment.name,
+      kind: isImageAttachment(attachment) ? "image" : "file",
+      previewUrl: attachment.previewUrl,
+      mime: attachment.mimeType,
+      bytes: attachment.size,
+    })),
+    [props.attachments],
+  );
+
+  const handleExpandPastedText = useCallback((label: string) => {
+    const target = props.pastedText.find((item) => item.label === label);
+    if (!target) return;
+    props.onExpandPastedText(target.id);
+  }, [props.onExpandPastedText, props.pastedText]);
+
+  const [expandedAttachmentId, setExpandedAttachmentId] = useState<string | null>(null);
+  const expandedAttachment = props.attachments.find((attachment) => attachment.id === expandedAttachmentId);
+
+  const activeMenu = slashOpen ? "slash" : mentionOpen ? "mention" : sessionMenuOpen ? "session" : null;
+  const activeItems: readonly unknown[] = activeMenu === "slash"
+    ? slashFiltered
+    : activeMenu === "mention" ? mentionFiltered : activeMenu === "session" ? sessionFiltered : [];
+  const toolCommandItems = commands.filter(isLibraryCommand);
+  const toolSkillItems = commands.filter((command) => command.source === "skill");
+  const localCommandSkillNames = new Set(toolSkillItems.map((command) => command.name));
+  const skillMenuItems: SkillCard[] = [
+    ...toolSkillItems.map((command) => ({
+      name: command.name,
+      path: `command://${command.id}`,
+      description: command.description,
+      origin: "local" as const,
+    })),
+    ...skills.filter((skill) =>
+      skill.origin === "openwork-connect" || !localCommandSkillNames.has(skill.name)
+    ),
+  ];
+  const connectionInventory = useMemo(
+    () => mergeComposerConnectionInventory({
+      mcpServers: props.mcpServers ?? [],
+      mcpStatuses: props.mcpStatuses,
+      orgConnections: orgMcp.connections,
+    }),
+    [orgMcp.connections, props.mcpServers, props.mcpStatuses],
+  );
+  const plusMenuConnectors = useMemo<PlusMenuConnector[]>(
+    () => connectionInventory.servers.map((server) => {
+      const status = mcpEntryStatus(server, connectionInventory.statuses);
+      const connection = orgMcp.connections.find((entry) => entry.id === server.orgMcpConnectionId);
+      const signIn = composerConnectionSignIn({ server, status, connection });
+      const url = server.config.type === "remote" ? server.config.url : undefined;
+      return {
+        key: server.id ?? server.name,
+        name: server.name,
+        serviceUrl: url,
+        signIn,
+        connecting: Boolean(signIn && orgMcp.connectingId === signIn.connectionId),
+        note: signIn ? null : plusMenuConnectorNote(status),
+      };
+    }),
+    [connectionInventory, orgMcp.connectingId, orgMcp.connections],
+  );
+  const plusMenuAgents = useMemo<PlusMenuAgent[]>(
+    () => [
+      { name: null, label: t("composer.default_agent"), selected: props.selectedAgent === null },
+      ...nonDefaultAgents.map((agent) => ({
+        name: agent.name,
+        label: agent.name.charAt(0).toUpperCase() + agent.name.slice(1),
+        description: agent.description,
+        selected: props.selectedAgent === agent.name,
+      })),
+    ],
+    [nonDefaultAgents, props.selectedAgent],
+  );
+  const plusMenuFiles = useMemo(
+    () => [...new Set([...props.recentFiles, ...workspaceFileResults])],
+    [props.recentFiles, workspaceFileResults],
+  );
+  const canSend = props.draft.trim().length > 0 || props.attachments.length > 0;
+  const canSubmitVoice = dictation.localRecording && dictation.state !== "starting";
+  const sendPreparing = Boolean(props.submissionPreparing) || dictationSubmitting;
+  const sendUnavailable = (!canSend && !canSubmitVoice) || sendPreparing || (dictation.localRecording && dictation.state === "starting");
+  const diagnosticsRef = useRef<ConnectionDiagnosticSource | null>(null);
+  useEffect(() => {
+    const diagnostics = connectionDiagnosticHistory.createSource();
+    diagnosticsRef.current = diagnostics;
+    return () => {
+      diagnostics.dispose();
+      diagnosticsRef.current = null;
+    };
+  }, [props.sessionId, props.draftScopeKey]);
+  useEffect(() => {
+    diagnosticsRef.current?.blockers(composerDiagnosticBlockers({
+      disabled: props.disabled,
+      disabledReasons: props.disabledReasons,
+      busy: props.busy,
+      stopping: props.stopping,
+      canSend,
+      submissionPreparing: props.submissionPreparing,
+      preparingReasons: props.preparingReasons,
+    }));
+  });
+
+  useEffect(() => {
+    if (!activeItems.length) {
+      setMenuIndex(0);
+      return;
+    }
+    setMenuIndex((current) => Math.max(0, Math.min(current, activeItems.length - 1)));
+  }, [activeItems.length]);
+
+  useEffect(() => {
+    menuItemRefs.current.length = activeItems.length;
+    const target = menuItemRefs.current[menuIndex];
+    target?.scrollIntoView({ block: "nearest" });
+  }, [menuIndex, activeItems.length]);
+
+  const applyCommandSelection = (command: ComposerSlashCommandOption, options?: { replaceSkillDraft?: boolean }) => {
+    if (command.skill) {
+      applySkillSelection(command.skill, options);
+      return;
+    }
+    if (command.source === "skill") {
+      applySkillSelection(command.name, options);
+      return;
+    }
+    props.onDraftChange(`/${command.name} `);
+    setSlashOpen(false);
+    setToolMenuOpen(false);
+  };
+
+  const applySkillSelection = (input: string | SkillCard, options?: { replaceSkillDraft?: boolean }) => {
+    const skill = typeof input === "string"
+      ? { name: input, path: "", origin: "local" as const }
+      : input;
+    if (skill.origin === "openwork-connect") {
+      const slug = skillSlashCommandName(skill);
+      const token = encodeConnectSkillToken({
+        slug,
+        name: skill.name,
+        marketplace: skill.marketplaceName ?? "assigned",
+        capability: skill.connectCapabilityName ?? skill.name,
+      });
+      if (options?.replaceSkillDraft) {
+        props.onDraftChange(`${token} `);
+      } else {
+        const editor = editorRef.current;
+        if (editor) {
+          editor.insertSkillAtSelection(slug, token);
+        } else {
+          const separator = props.draft.length > 0 && !/\s$/.test(props.draft) ? " " : "";
+          props.onDraftChange(`${props.draft}${separator}${token} `);
+        }
+      }
+      setSlashOpen(false);
+      setToolMenuOpen(false);
+      return;
+    }
+    const name = skill.name;
+    if (options?.replaceSkillDraft) {
+      props.onDraftChange(`[skill ${name}] `);
+    } else {
+      const editor = editorRef.current;
+      if (editor) {
+        editor.insertSkillAtSelection(name);
+      } else {
+        const separator = props.draft.length > 0 && !/\s$/.test(props.draft) ? " " : "";
+        props.onDraftChange(`${props.draft}${separator}[skill ${name}] `);
+      }
+    }
+    setSlashOpen(false);
+    setToolMenuOpen(false);
+  };
+
+  const applyPluginFileSelection = (file: CloudImportedPluginFile) => {
+    if (file.skillOrigin === "openwork-connect") {
+      applySkillSelection({
+        name: file.skillName ?? file.title,
+        path: file.path,
+        origin: "openwork-connect",
+        marketplaceName: file.marketplaceName,
+        pluginName: file.pluginName,
+        connectCapabilityName: file.connectCapabilityName,
+      });
+      return;
+    }
+    if (file.objectType === "command") {
+      applyCommandSelection({
+        id: `plugin:${file.configObjectId}`,
+        name: slugifyLibraryItemName(file.title, "command"),
+        source: "command",
+      });
+      return;
+    }
+    if (file.objectType === "mcp" || file.objectType === "agent") return;
+    const commandName = pluginSlashCommandName(file);
+    if (commandName) {
+      if (file.objectType === "skill") applySkillSelection(commandName);
+      else applyCommandSelection({
+        id: `plugin:${file.configObjectId}`,
+        name: commandName,
+        source: "command",
+      });
+      return;
+    }
+    props.onInsertMention("file", file.path);
+    setToolMenuOpen(false);
+  };
+
+  const applyAgentSelection = (name: string | null) => {
+    props.onSelectAgent(name);
+    setAgentMenuOpen(false);
+    setToolMenuOpen(false);
+  };
+
+
+  const openFilePicker = () => {
+    if (!props.attachmentsEnabled) {
+      toast.warning(props.attachmentsDisabledReason ?? t("composer.attachments_unavailable"));
+      return;
+    }
+    fileInputRef.current?.click();
+  };
+
+  const applyConnectorSelection = (name: string) => {
+    const editor = editorRef.current;
+    if (editor) {
+      editor.insertConnectorAtSelection(name);
+    } else {
+      const separator = props.draft.length > 0 && !/\s$/.test(props.draft) ? " " : "";
+      props.onDraftChange(`${props.draft}${separator}${encodeConnectorToken(name)} `);
+    }
+    setToolMenuOpen(false);
+  };
+
+  const applyFileSelection = (path: string) => {
+    const draft = editorRef.current?.insertFileMentionAtSelection(path);
+    props.onInsertMention("file", path, draft);
+    setToolMenuOpen(false);
+  };
+
+  const handlePlusMenuPick = (item: ComposerPlusMenuPick) => {
+    switch (item.kind) {
+      case "skill":
+        applySkillSelection(item.skill);
+        return;
+      case "connector":
+        applyConnectorSelection(item.connector.name);
+        return;
+      case "plugin-file":
+        applyPluginFileSelection(item.file);
+        return;
+      case "agent":
+        applyAgentSelection(item.agent.name);
+        return;
+      case "employee":
+        props.onSelectEmployee?.(item.employee.selected ? null : item.employee.employeeId);
+        return;
+      case "command":
+        applyCommandSelection(item.command);
+        return;
+      case "file":
+        applyFileSelection(item.path);
+        return;
+    }
+  };
+
+  const handlePlusMenuManage = (section: PlusMenuSection) => {
+    const target = section === "connectors" ? "connections" : section === "agents-commands" ? "commands" : section;
+    props.onOpenSettingsSection?.(composerConfigureSectionForMenu(target));
+  };
+
+  const applyMentionSelection = (item: MentionItem) => {
+    const draft = editorRef.current?.insertMentionAtSelection(item.kind, item.value);
+    if (draft == null) return false;
+    props.onInsertMention(item.kind, item.value, draft);
+    setMentionOpen(false);
+    return true;
+  };
+
+  const applySessionReferenceSelection = (candidate: SessionReferenceCandidate) => {
+    const draft = editorRef.current?.insertSessionReferenceAtSelection({
+      workspaceId: candidate.workspaceId,
+      sessionId: candidate.sessionId,
+      title: candidate.title,
+    });
+    if (draft == null) return false;
+    props.onDraftChange(draft);
+    setActiveSessionTrigger(null);
+    return true;
+  };
+
+  const acceptActiveItem = () => {
+    if (!activeItems.length) return false;
+    if (activeMenu === "session") {
+      const candidate = sessionFiltered[menuIndex];
+      return candidate ? applySessionReferenceSelection(candidate) : false;
+    }
+    if (activeMenu === "slash") {
+      const command = slashFiltered[menuIndex];
+      if (!command) return false;
+      applyCommandSelection(command, { replaceSkillDraft: true });
+      return true;
+    }
+    if (activeMenu === "mention") {
+      const item = mentionFiltered[menuIndex];
+      if (!item) return false;
+      return applyMentionSelection(item);
+    }
+    return false;
+  };
+
+  const focusRequested = useComposerStateStore((state) => (
+    Boolean(props.sessionId) && state.pendingFocusSessionId === props.sessionId
+  ));
+  useEffect(() => {
+    if (!focusRequested || props.disabled) return;
+    const frame = requestAnimationFrame(() => {
+      if (useComposerStateStore.getState().pendingFocusSessionId !== props.sessionId) return;
+      const editable = rootRef.current?.querySelector<HTMLElement>("[contenteditable='true']");
+      if (!editable) return;
+      editable.focus({ preventScroll: window.matchMedia("(max-width: 1023px)").matches });
+      useComposerStateStore.setState({ pendingFocusSessionId: null });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusRequested, props.disabled, props.sessionId]);
+
+  useEffect(() => {
+    const handleFocus = () => {
+      const root = rootRef.current;
+      if (!root) return;
+      if (lastFocusedComposerRoot?.isConnected && lastFocusedComposerRoot !== root) return;
+      const editable = root.querySelector<HTMLElement>("[contenteditable='true']");
+      editable?.focus({ preventScroll: window.matchMedia("(max-width: 1023px)").matches });
+    };
+    const handleFlush = () => {
+      props.onDraftChange(draftRef.current);
+    };
+    window.addEventListener(FOCUS_PROMPT_EVENT, handleFocus);
+    window.addEventListener(FLUSH_PROMPT_EVENT, handleFlush);
+    window.addEventListener("beforeunload", handleFlush);
+    window.addEventListener("pagehide", handleFlush);
+    return () => {
+      window.removeEventListener(FOCUS_PROMPT_EVENT, handleFocus);
+      window.removeEventListener(FLUSH_PROMPT_EVENT, handleFlush);
+      window.removeEventListener("beforeunload", handleFlush);
+      window.removeEventListener("pagehide", handleFlush);
+    };
+  }, [props.onDraftChange]);
+
+  const followUpSuggestion = props.followUpSuggestion && !props.draft && props.attachments.length === 0 && !props.disabled
+    ? props.followUpSuggestion
+    : null;
+
+  const handleKeyDownCapture: React.KeyboardEventHandler<HTMLDivElement> = (event) => {
+    const imeActive =
+      imeComposingRef.current ||
+      (event.nativeEvent as KeyboardEvent).isComposing === true ||
+      event.keyCode === 229;
+    if (event.key === "Enter" && imeActive) {
+      return;
+    }
+    if (
+      event.key === "Tab" && followUpSuggestion && !imeActive
+      && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey
+      && !agentMenuOpen && !toolMenuOpen && !props.modelPickerOpen && !activeMenu
+      && event.target instanceof HTMLElement && event.target.closest("[data-composer-editor]")
+    ) {
+      event.preventDefault();
+      markFeatureUsed("followUpSuggestions");
+      props.onDraftChange(followUpSuggestion);
+      return;
+    }
+    const anyMenuOpen = agentMenuOpen || toolMenuOpen || props.modelPickerOpen || Boolean(activeMenu);
+    if (event.key === "Escape" && dictation.localRecording && !anyMenuOpen) {
+      event.preventDefault();
+      event.stopPropagation();
+      dictation.cancel();
+      return;
+    }
+    if (event.key === "Escape" && props.busy && !props.childConversation && !anyMenuOpen) {
+      event.preventDefault();
+      if (props.stopping) return;
+      if (escapeArmed) {
+        disarmEscape();
+        void props.onStop();
+      } else {
+        setEscapeArmed(true);
+        if (escapeTimerRef.current) clearTimeout(escapeTimerRef.current);
+        escapeTimerRef.current = setTimeout(() => {
+          setEscapeArmed(false);
+          escapeTimerRef.current = null;
+        }, 3000);
+      }
+      return;
+    }
+    if (agentMenuOpen) return;
+
+    const fromComposerDom = event.target instanceof Node && Boolean(rootRef.current?.contains(event.target));
+    if (toolMenuOpen && event.key === "Escape" && fromComposerDom) {
+      event.preventDefault();
+      setToolMenuOpen(false);
+      return;
+    }
+    if (
+      fromComposerDom
+      && (event.metaKey || event.ctrlKey)
+      && !event.altKey
+      && !event.shiftKey
+      && event.key.toLowerCase() === "u"
+    ) {
+      event.preventDefault();
+      openFilePicker();
+      return;
+    }
+
+    if (
+      (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+      !imeActive &&
+      !agentMenuOpen &&
+      !toolMenuOpen &&
+      (!activeMenu || !activeItems.length)
+    ) {
+      const history = props.inputHistory ?? [];
+      const position = historyPosRef.current;
+      if (event.key === "ArrowUp") {
+        const startRecall = position === null && props.draft.trim() === "" && history.length > 0;
+        const continueRecall = position !== null && position > 0;
+        if (startRecall || continueRecall) {
+          const nextPos = position === null ? history.length - 1 : position - 1;
+          if (position === null) historyStashRef.current = props.draft;
+          historyPosRef.current = nextPos;
+          historyExpectedRef.current = history[nextPos];
+          event.preventDefault();
+          props.onDraftChange(history[nextPos]);
+          return;
+        }
+      } else if (position !== null) {
+        event.preventDefault();
+        const nextPos = position + 1;
+        if (nextPos >= history.length) {
+          historyPosRef.current = null;
+          historyExpectedRef.current = null;
+          props.onDraftChange(historyStashRef.current);
+        } else {
+          historyPosRef.current = nextPos;
+          historyExpectedRef.current = history[nextPos];
+          props.onDraftChange(history[nextPos]);
+        }
+        return;
+      }
+    }
+
+    if (activeMenu && event.key === "Escape") {
+      event.preventDefault();
+      if (activeMenu === "session") dismissSessionMenu();
+      setSlashOpen(false);
+      setMentionOpen(false);
+      return;
+    }
+    if (!activeMenu || !activeItems.length) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setMenuIndex((current) => (current + 1) % activeItems.length);
+      return;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setMenuIndex((current) => (current - 1 + activeItems.length) % activeItems.length);
+      return;
+    }
+    if (event.key === "Enter" || event.key === "Tab") {
+      event.preventDefault();
+      event.stopPropagation();
+      void acceptActiveItem();
+      return;
+    }
+  };
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    syncAttachmentChipStatus(root, props.attachmentsUploading ? "uploading" : "ready");
+  }, [props.attachmentsUploading, props.attachments]);
+
+  const addAttachments = async (inputFiles: File[], draftOffset?: number) => {
+    if (!inputFiles.length) return;
+    if (!props.attachmentsEnabled) {
+      toast.warning(props.attachmentsDisabledReason ?? t("composer.attachments_unavailable"));
+      return;
+    }
+
+    props.onAttachFiles(inputFiles, draftOffset);
+  };
+
+  const renderSlashMenu = () => (
+    <ComposerSuggestionMenu open={activeMenu === "slash"} anchor={panelRef} onDismiss={() => setSlashOpen(false)}>
+      {slashFiltered.length > 0 ? (
+        <div role="listbox" aria-label={t("composer.plus_commands")} className="flex flex-col gap-0.5">
+          {slashFiltered.map((command, index) => (
+            <button
+              key={command.id}
+              ref={(element) => {
+                menuItemRefs.current[index] = element;
+              }}
+              type="button"
+              role="option"
+              aria-selected={index === menuIndex}
+              tabIndex={-1}
+              title={command.description || undefined}
+              className={composerSuggestionRowClass(index === menuIndex)}
+              onMouseMove={() => setMenuIndex(index)}
+              onMouseDown={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                applyCommandSelection(command, { replaceSkillDraft: true });
+              }}
+              onClick={(event) => {
+                if (event.detail === 0) applyCommandSelection(command, { replaceSkillDraft: true });
+              }}
+            >
+              <Terminal size={14} className="mt-0.5 shrink-0 text-gray-9" />
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center justify-between gap-3">
+                  <span className="truncate text-xs font-semibold">/{command.name}</span>
+                  {command.source && command.source !== "command" ? (
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide ${command.source === "skill" ? "bg-violet-3/40 text-violet-11" : "bg-cyan-3/40 text-cyan-11"}`}>
+                      {command.source === "skill" ? t("composer.skill_source") : t("composer.mcps_label")}
+                    </span>
+                  ) : null}
+                </span>
+                {command.description ? <span className="block truncate text-xs text-gray-10">{command.description}</span> : null}
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div role="status" className="px-3 py-2 text-xs text-gray-10">
+          {(!commandsLoaded && commandsLoading) || skillsLoading ? t("composer.loading_commands") : t("composer.no_commands")}
+        </div>
+      )}
+    </ComposerSuggestionMenu>
+  );
+
+  const renderMentionMenu = () => (
+    <ComposerSuggestionMenu
+      open={activeMenu === "mention" && mentionFiltered.length > 0}
+      anchor={panelRef}
+      onDismiss={() => setMentionOpen(false)}
+    >
+      <div role="listbox" aria-label={t("composer.mentions_label")} className="flex flex-col gap-0.5">
+        {mentionFiltered.map((item, index) => (
+          <button
+            key={item.id}
+            ref={(element) => {
+              menuItemRefs.current[index] = element;
+            }}
+            type="button"
+            role="option"
+            aria-selected={index === menuIndex}
+            tabIndex={-1}
+            className={composerSuggestionRowClass(index === menuIndex)}
+            onMouseMove={() => setMenuIndex(index)}
+            onClick={() => {
+              applyMentionSelection(item);
+            }}
+          >
+            {item.kind === "computer" ? (
+              item.value === "cloud" ? <Cloud size={14} className="mt-0.5 shrink-0 text-gray-9" /> : <Monitor size={14} className="mt-0.5 shrink-0 text-gray-9" />
+            ) : item.kind === "agent" ? (
+              <Zap size={14} className="mt-0.5 shrink-0 text-gray-9" />
+            ) : (
+              <FileText size={14} className="mt-0.5 shrink-0 text-gray-9" />
+            )}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-xs font-semibold">@{item.label}</span>
+              <span className="block truncate text-xs text-gray-10">
+                {item.description ? item.description : item.kind === "agent"
+                  ? t("composer.agent_label")
+                  : t("composer.file_kind")}
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </ComposerSuggestionMenu>
+  );
+
+  const renderSessionMenu = () => (
+    <ComposerSuggestionMenu
+      open={activeMenu === "session"}
+      anchor={panelRef}
+      onDismiss={dismissSessionMenu}
+    >
+      {sessionFiltered.length > 0 ? (
+        <div role="listbox" aria-label={t("composer.session_references_label")} className="flex flex-col gap-0.5" data-session-reference-menu="">
+          {sessionFiltered.map((candidate, index) => (
+            <button
+              key={`${candidate.workspaceId}:${candidate.sessionId}`}
+              ref={(element) => {
+                menuItemRefs.current[index] = element;
+              }}
+              type="button"
+              role="option"
+              aria-selected={index === menuIndex}
+              tabIndex={-1}
+              title={candidate.title}
+              className={composerSuggestionRowClass(index === menuIndex)}
+              onMouseMove={() => setMenuIndex(index)}
+              onMouseDown={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                applySessionReferenceSelection(candidate);
+              }}
+              onClick={(event) => {
+                if (event.detail === 0) applySessionReferenceSelection(candidate);
+              }}
+            >
+              <img src={resolveExtensionIconSrc("/openwork-sidebar-mark.svg")} alt="" aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 object-contain opacity-80 dark:invert" />
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center justify-between gap-3">
+                  <span className="truncate text-xs font-semibold">{candidate.title}</span>
+                  {candidate.updatedAt > 0 ? (
+                    <span className="shrink-0 text-[11px] text-gray-10 tabular-nums">{formatRelativeTime(candidate.updatedAt)}</span>
+                  ) : null}
+                </span>
+                <span className="flex items-center gap-2 text-xs text-gray-10">
+                  <span className="min-w-0 truncate">{candidate.workspaceTitle}</span>
+                  {candidate.archived ? (
+                    <span className="shrink-0 rounded-sm bg-gray-3 px-1 text-[11px] text-gray-11">{t("composer.session_reference_archived")}</span>
+                  ) : null}
+                </span>
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div role="status" className="px-3 py-2 text-xs text-gray-10">
+          {sessionQuery.trim() ? t("composer.session_references_no_match") : t("composer.session_references_empty")}
+        </div>
+      )}
+    </ComposerSuggestionMenu>
+  );
+
+  return (
+    <DevProfiler id="SessionComposer">
+    <div
+      ref={rootRef}
+      onFocusCapture={() => { lastFocusedComposerRoot = rootRef.current; }}
+      data-composer-menu-open={agentMenuOpen || toolMenuOpen || props.modelPickerOpen || Boolean(activeMenu) ? "true" : undefined}
+      className={props.flush ? `relative ${toolMenuOpen ? "z-50" : "z-20"}` : `sticky bottom-0 shrink-0 ${toolMenuOpen ? "z-50" : "z-20"} bg-gradient-to-t from-dls-surface via-dls-surface/95 to-transparent px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] max-lg:px-3 lg:px-8 ${props.compactTopSpacing ? "pt-0" : "pt-1"}`}
+      style={{ contain: "layout style" }}
+      onKeyDownCapture={handleKeyDownCapture}
+      onCompositionStart={() => {
+        imeComposingRef.current = true;
+      }}
+      onCompositionEnd={() => {
+        imeComposingRef.current = false;
+      }}
+    >
+      <div className={props.flush ? "" : "max-w-[800px] mx-auto"}>
+        <div
+          ref={panelRef}
+          className="@container/composer relative overflow-visible rounded-[18px] border border-dls-border bg-dls-surface transition-all"
+        >
+          {props.topAccessory ? <div className="relative z-10">{props.topAccessory}</div> : null}
+
+          {renderMentionMenu()}
+          {renderSlashMenu()}
+          {renderSessionMenu()}
+
+          {dropzoneActive ? (
+            <div className="pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-[20px] border-2 border-dashed border-dls-accent bg-[color:color-mix(in_oklab,var(--dls-accent)_10%,transparent)]">
+              <div className="rounded-2xl border border-dls-border bg-dls-surface/95 px-5 py-4 text-center backdrop-blur-sm">
+                <div className="text-sm font-medium text-dls-text">{t("composer.attach_files")}</div>
+                <div className="mt-1 text-xs text-dls-secondary">{t("composer.any_file_type_supported")}</div>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="px-4 pt-3 pb-2">
+            <LexicalPromptEditor
+              ref={editorRef}
+              value={props.draft}
+              mentions={props.mentions}
+              pastedText={pastedTextTokens}
+              attachments={attachmentTokens}
+              submitDisabled={props.disabled}
+              placeholder={followUpSuggestion ?? t("composer.placeholder")}
+              placeholderShortcut={followUpSuggestion ? "Tab" : undefined}
+              onChange={dictation.edit}
+              onMentionQueryChange={setActiveMentionQuery}
+              onSessionReferenceQueryChange={sessionReferencesEnabled ? handleSessionTriggerChange : undefined}
+              onOpenSessionReference={sessionReferences?.openReference}
+              onSubmit={handleEditorSubmit}
+              onExpandPastedText={handleExpandPastedText}
+              onExpandAttachment={setExpandedAttachmentId}
+              onRemoveAttachment={props.onRemoveAttachment}
+              onPasteText={props.onPasteText}
+              onPaste={(event) => {
+                const files = Array.from(event.clipboardData?.files ?? []);
+                if (files.length) {
+                  event.preventDefault();
+                  void addAttachments(files, editorRef.current?.draftOffsetAtSelection() ?? undefined);
+                  return;
+                }
+
+                const uriList = event.clipboardData
+                  ? parseClipboardUriList(event.clipboardData)
+                  : [];
+                if (uriList.length) {
+                  event.preventDefault();
+                  props.onUnsupportedFileLinks(uriList);
+                  return;
+                }
+
+              }}
+              onDragOver={(event) => {
+                if (event.dataTransfer?.files?.length) {
+                  event.preventDefault();
+                  if (!dropzoneActive) setDropzoneActive(true);
+                }
+              }}
+              onDragLeave={(event) => {
+                const nextTarget = event.relatedTarget;
+                if (nextTarget instanceof Node && event.currentTarget.contains(nextTarget)) return;
+                setDropzoneActive(false);
+              }}
+              onDrop={(event) => {
+                const files = Array.from(event.dataTransfer?.files ?? []);
+                setDropzoneActive(false);
+                if (!files.length) return;
+                event.preventDefault();
+                void addAttachments(files);
+              }}
+            />
+
+            <ModelRecoveryNote
+              scope={props.modelRecoveryScope}
+              sessionId={props.sessionId}
+              selectedModel={props.selectedModel}
+              onChange={() => props.onModelPickerOpenChange(true)}
+              onSwitchBack={(model) => props.onModelChange(model, null)}
+            />
+            {props.busy && !props.stopping && escapeArmed ? (
+              <div data-composer-stop-confirmation role="status" className="mt-2 text-[12px] font-medium text-gray-10">
+                {t("composer.escape_to_stop")}
+              </div>
+            ) : null}
+            <div data-composer-toolbar className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1.5 gap-y-2 max-lg:flex @min-[560px]/composer:flex">
+              <div className="contents">
+                <div className="col-start-1 row-start-2 flex shrink-0 items-center gap-1.5">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={(event) => {
+                    const files = Array.from(event.currentTarget.files ?? []);
+                    if (files.length) void addAttachments(files);
+                    event.currentTarget.value = "";
+                  }}
+                />
+                <ComposerPlusMenu
+                  open={toolMenuOpen}
+                  onOpenChange={(open) => {
+                    if (open) {
+                      setMentionOpen(false);
+                      setMentionItems([]);
+                      setSlashOpen(false);
+                    }
+                    setToolMenuOpen(open);
+                  }}
+                  loading={commandsLoading || skillsLoading || pluginsLoading || mcpLoading || (orgMcp.loading && !orgMcp.loaded)}
+                  skills={skillMenuItems}
+                  connectors={plusMenuConnectors}
+                  plugins={importedPlugins}
+                  agents={plusMenuAgents}
+                  employees={props.employees ?? []}
+                  commands={toolCommandItems}
+                  files={plusMenuFiles}
+                  attachmentsEnabled={props.attachmentsEnabled}
+                  attachmentsDisabledReason={props.attachmentsDisabledReason}
+                  onAttach={openFilePicker}
+                  onPick={handlePlusMenuPick}
+                  onConnect={(connector) => {
+                    if (!connector.signIn) return;
+                    void orgMcp.connect(connector.signIn.connectionId, { forceFreshAuthorization: connector.signIn.reconnect });
+                  }}
+                  onManage={handlePlusMenuManage}
+                  onQueryChange={setPlusMenuQuery}
+                  returnFocus={() => rootRef.current?.querySelector<HTMLElement>("[contenteditable='true']") ?? null}
+                />
+                {props.runModeControl}
+                </div>
+
+                <div data-composer-settings className="col-span-2 row-start-1 flex min-w-0 flex-wrap items-center gap-1 border-b border-dls-border pb-2 max-lg:flex-1 max-lg:flex-nowrap max-lg:border-0 max-lg:pb-0 @min-[560px]/composer:flex-1 @min-[560px]/composer:border-0 @min-[560px]/composer:pb-0">
+                <div className={showAgentPicker ? "relative min-w-0 max-w-full shrink-0 max-lg:max-w-[40%] max-lg:shrink" : "hidden"}>
+                  <DropdownMenu open={agentMenuOpen} onOpenChange={setAgentMenuOpen}>
+                    <DropdownMenuTrigger
+                      className="flex h-9 max-h-9 max-w-full items-center gap-1 rounded-md px-1.5 text-[12px] font-medium text-gray-10 transition-colors hover:bg-gray-3 hover:text-gray-12"
+                      title={t("composer.agent_label")}
+                    >
+                      <span className="max-w-[140px] truncate">{props.agentLabel}</span>
+                      <ChevronDown size={13} />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-64">
+                      <DropdownMenuGroup>
+                        <DropdownMenuLabel>{t("composer.agent_label")}</DropdownMenuLabel>
+                        {[null, ...nonDefaultAgents.map((agent) => agent.name)].map((name) => (
+                          <DropdownMenuItem key={name ?? ""} onClick={() => applyAgentSelection(name)}>
+                            <span className="min-w-0 flex-1 truncate">
+                              {name === null ? t("composer.default_agent") : name.charAt(0).toUpperCase() + name.slice(1)}
+                            </span>
+                            {props.selectedAgent === name ? <Check aria-hidden="true" /> : null}
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenuGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+
+                <ModelSelect
+                  open={props.modelPickerOpen}
+                  value={props.selectedModel}
+                  hideValue={props.organizationModelsEmpty}
+                  onOpenChange={props.onModelPickerOpenChange}
+                  onChange={(model, variant) => {
+                    if (!props.steering && !props.modelSelectionPending) {
+                      props.onModelChange(model, variant);
+                      if (props.modelRecoveryScope) useModelRecoveryStore.getState().clear(modelRecoveryChatKey(props.modelRecoveryScope, props.sessionId));
+                    }
+                  }}
+                  disabled={props.steering || props.modelSelectionPending}
+                  sessionId={props.sessionId}
+                  openWorkModelsEntitled={props.openWorkModelsEntitled}
+                  openWorkModelsSyncing={props.openWorkModelsSyncing}
+                  fallbackOptions={props.modelOptions}
+                  behaviorValue={props.modelVariant}
+                  behaviorLabel={props.modelVariantLabel}
+                  behaviorOptions={props.modelBehaviorOptions}
+                  onBehaviorChange={(value) => {
+                    if (!props.steering && !props.modelSelectionPending) props.onModelVariantChange(value);
+                  }}
+                />
+                {props.sandboxModeControl}
+                {props.modelUnavailable ? props.onRefreshOrganizationModels ? (
+                  <button
+                    type="button"
+                    className="inline-flex h-7 min-w-0 max-w-full items-center gap-1.5 px-2 text-xs text-dls-secondary transition-colors hover:text-foreground disabled:cursor-wait disabled:opacity-70 sm:max-w-80"
+                    onClick={() => void handleRefreshOrganizationModels()}
+                    disabled={refreshingOrganizationModels}
+                    title={t("models.refresh_organization_models")}
+                  >
+                    <span className="min-w-0 truncate">
+                      {props.modelUnavailableMessage ?? t("models.model_unavailable_short")}
+                    </span>
+                    <span className="inline-flex shrink-0 items-center gap-1">
+                      <RefreshCw size={11} className={refreshingOrganizationModels ? "animate-spin" : ""} />
+                      {refreshingOrganizationModels ? t("models.refreshing_organization_models") : t("models.retry_organization_models")}
+                    </span>
+                  </button>
+                ) : (
+                  <span className="min-w-0 max-w-full truncate text-xs text-dls-secondary">
+                    {props.modelUnavailableMessage ?? t("models.model_unavailable_short")}
+                  </span>
+                ) : null}
+                {props.contextControl}
+                </div>
+
+              </div>
+
+              <div data-composer-actions className="col-start-2 row-start-2 ml-auto flex shrink-0 items-center gap-1.5">
+                <NativeDictationControl dictation={dictation} disabled={props.disabled} text={props.draft} />
+                <ComposerSendButton
+                  mode={props.stopping ? "stopping" : showStop ? "stop" : sendPreparing ? "preparing" : "send"}
+                  ready={(canSend || canSubmitVoice) && !props.disabled}
+                  onPointerDown={(event) => {
+                    if (event.pointerType === "touch" && window.matchMedia("(max-width: 1023px)").matches) event.preventDefault();
+                  }}
+                  onClick={
+                    showStop
+                      ? () => void props.onStop()
+                      : sendUnavailable
+                        ? undefined
+                        : () => { void handleEditorSubmit({ queue: false }); }
+                  }
+                  disabled={
+                    props.disabled
+                    || Boolean(props.stopping)
+                    || (!showStop && sendUnavailable)
+                  }
+                  label={
+                    props.stopping
+                      ? t("composer.stopping")
+                      : showStop
+                        ? t("composer.stop")
+                        : dictationSubmitting
+                          ? t("desktop.dictation_finishing")
+                          : props.submissionPreparing
+                            ? props.submissionPreparingLabel ?? t("composer.preparing_connected_service_tools")
+                            : t("composer.run_task")
+                  }
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+    {expandedAttachment?.previewUrl ? (
+      <ImageLightbox
+        src={expandedAttachment.previewUrl}
+        alt={expandedAttachment.name}
+        open
+        onOpenChange={(open) => {
+          if (!open) setExpandedAttachmentId(null);
+        }}
+      />
+    ) : null}
+    </DevProfiler>
+  );
+});

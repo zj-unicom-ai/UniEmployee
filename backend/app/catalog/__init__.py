@@ -47,6 +47,8 @@ from .resources import (
     create_kb, update_kb, get_kb, delete_kb, employees_using_kb,
     create_sop, update_sop, get_sop, delete_sop, employees_using_sop,
     create_connector, update_connector, get_connector, delete_connector,
+    assigned_connector_ids, is_connector_assigned_to_user,
+    list_connector_user_assignments, replace_connector_user_assignments,
 )
 
 # seeds
@@ -93,6 +95,8 @@ __all__ = [
     "create_kb", "update_kb", "get_kb", "delete_kb", "employees_using_kb",
     "create_sop", "update_sop", "get_sop", "delete_sop", "employees_using_sop",
     "create_connector", "update_connector", "get_connector", "delete_connector",
+    "assigned_connector_ids", "is_connector_assigned_to_user",
+    "list_connector_user_assignments", "replace_connector_user_assignments",
     # seeds
     "seed_if_empty", "backfill_connectors", "backfill_subagents_if_empty",
     "backfill_ragflow_knowledge_bases",

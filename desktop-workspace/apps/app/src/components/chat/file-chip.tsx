@@ -1,0 +1,66 @@
+"use client"
+
+import { ArrowUpRight } from "lucide-react"
+
+import { useOpenArtifactPath } from "@/lib/artifacts"
+import { ActionContextMenu } from "@/components/ui/action-context-menu"
+import { toast } from "@/components/ui/sonner"
+import { cn } from "@/lib/utils"
+import { t } from "@/i18n"
+
+type FileChipProps = {
+  path: string
+  className?: string
+}
+
+function baseName(path: string): string {
+  const segments = path.split(/[/\\]/)
+  return segments[segments.length - 1] || path
+}
+
+export function FileChip({ path, className }: FileChipProps) {
+  const openArtifactPath = useOpenArtifactPath()
+  const name = baseName(path)
+
+  return (
+    <ActionContextMenu
+      render={<span />}
+      actions={[
+        { type: "item", id: "open", label: t("common.open_file"), onSelect: () => openArtifactPath(path) },
+        { type: "item", id: "open-external", label: t("common.open_in_default_app"), onSelect: () => openArtifactPath(path, { external: true }) },
+        { type: "separator" },
+        { type: "item", id: "copy-path", label: t("common.copy_path"), onSelect: async () => {
+          try {
+            await navigator.clipboard.writeText(path)
+          } catch {
+            toast.error(t("common.copy_failed"))
+          }
+        } },
+      ]}
+      className={cn(
+        "group/chip inline-flex items-center overflow-hidden rounded-md bg-gray-2/70 align-middle",
+        className,
+      )}
+    >
+      <button
+        type="button"
+        onClick={() => openArtifactPath(path)}
+        title={path}
+        className="flex min-w-0 cursor-pointer items-center px-1.5 py-0.5 transition-colors hover:bg-gray-3/80"
+      >
+        <span className="min-w-0 truncate font-mono text-[11px] leading-4 text-foreground">
+          {name}
+        </span>
+      </button>
+      <button
+        type="button"
+        onClick={() => openArtifactPath(path, { external: true })}
+        title={t("common.open_file_in_default_app", { name })}
+        aria-label={t("common.open_file_in_default_app", { name })}
+        className="flex cursor-pointer items-center pr-1.5 text-muted-foreground opacity-0 transition-opacity focus-visible:opacity-100 group-hover/chip:opacity-100 hover:text-foreground"
+      >
+        <ArrowUpRight aria-hidden="true" className="size-2.5" />
+      </button>
+    </ActionContextMenu>
+  )
+}

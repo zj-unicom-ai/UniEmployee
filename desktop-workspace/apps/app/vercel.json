@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "ignoreCommand": "[ \"$VERCEL_GIT_COMMIT_REF\" = dev ] && exit 0; turbo query affected --base=$VERCEL_GIT_PREVIOUS_SHA --packages @openwork/app --exit-code || exit 1",
+  "buildCommand": "pnpm run build:web",
+  "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}

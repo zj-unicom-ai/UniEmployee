@@ -5,11 +5,17 @@
 | 指南 | 内容 | 适合谁 |
 |---|---|---|
 | [部署指南](./deployment.md) | 裸机 / Docker Compose / 已有 PG 三种形态、备份恢复、升级与排障速查 | 部署运维 |
+| [桌面 App 功能导览](./desktop-app-capability-guide.md) | 深入说明桌面工作区、对话/任务、本机文件、技能与设置的作用、场景和验收边界 | 桌面 App 用户 / 产品负责人 |
 | [配置参考](./configuration.md) | 全部环境变量逐项说明（含代码默认值） | 所有人 |
 | [新增数字员工指南](./add-employee.md) | 从零接入一个员工的完整流程，以市场情报员工「小察」为贯穿实例 | 开发者 |
 | [技能规程（SKILL.md）编写规范](./skill-authoring.md) | 结构模板、触发条件提取规则、看板输出约定、值守模式 | 开发者 / 员工调教者 |
 | [自定义工具开发](./custom-tools.md) | @tool 三处登记、人工审批标记、运行时上下文、产物文件推送 | 开发者 |
+| [Web 与桌面连接器链路](./connector-module-logic.md) | 个人分配、OAuth 凭据边界、桌面 MCP 桥接与撤权行为 | 开发者 / 管理员 |
+| [OAuth MCP 连接器配置](./oauth-mcp-connectors.md) | 回调地址、加密密钥、OAuth App、预设与授权排障 | 管理员 / 运维 |
+| [MCP 服务端网关](./mcp-gateway.md) | 为 Claude Code、Cursor 等第三方客户端签发 token 并调用已授权能力 | 管理员 / 开发者 |
 | [产物工作区与部门协作](./artifact-workspace.md) | 个人产物归档、部门共享、文件访问控制与部署注意事项 | 普通用户 / 管理员 / 运维 |
+| [桌面 App 实施方案（OpenCode 引擎）](./desktop-opencode-app-implementation-plan.md) | 参考 OpenWork 的工作区、任务与本地引擎能力；桌面架构、阶段交付和企业接入边界 | 产品负责人 / 技术负责人 / 开发者 |
+| [桌面核心流程与设置模块验收](./desktop-core-verification-2026-11-22.md) | 核心对话、技能、附件、云端入口隐藏、12 个设置页面中文化与构建/回归结果 | 产品负责人 / 开发者 / 验收人员 |
 | [DeerFlow 对比与价值驱动迭代方案](./deerflow-value-driven-iteration-plan.md) | 源码差距、业务收益、优先级、启动条件和 LangChain 架构可行性 | 产品负责人 / 技术负责人 |
 | [DeerFlow 工具加载机制与借鉴评估](./deerflow-tool-loading-comparison.md) | 内置/条件工具、社区 provider、MCP 延迟发现、插件加载、当前运行时核验及 UniEmployee 借鉴优先级 | 技术负责人 / 开发者 |
 | [DeerFlow 网页抓取与浏览器交付评估](./deerflow-web-crawl-browser-migration.md) | 网页正文抓取、Agent 浏览器工具、实时浏览器交付链路与 UniEmployee 分阶段迁移建议 | 产品负责人 / 技术负责人 / 开发者 |

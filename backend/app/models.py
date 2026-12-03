@@ -33,6 +33,10 @@ class LoginIn(BaseModel):
     password: str
 
 
+class DesktopRefreshIn(BaseModel):
+    refresh_token: str = Field(min_length=64, max_length=64, pattern=r"^[A-Za-z0-9_-]{64}$")
+
+
 class ChangePwdIn(BaseModel):
     old_password: str
     new_password: str
