@@ -1,0 +1,34 @@
+{
+  "name": "@openwork/env",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "development": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./eval-engine": {
+      "types": "./src/eval-engine.ts",
+      "development": "./src/eval-engine.ts",
+      "default": "./src/eval-engine.ts"
+    },
+    "./eval-ref": {
+      "types": "./src/eval-ref.ts",
+      "development": "./src/eval-ref.ts",
+      "default": "./src/eval-ref.ts"
+    }
+  },
+  "dependencies": {
+    "@openwork/behaviors": "workspace:*",
+    "@openwork/cdp": "workspace:*",
+    "@openwork/hosts": "workspace:*",
+    "@openwork/world-freestyle": "link:../../../packages/world-freestyle",
+    "@openwork/labs": "workspace:*",
+    "@openwork/world": "link:../../../packages/world",
+    "mysql2": "^3.11.3",
+    "@openwork/evidence-provider": "link:../../../packages/evidence-provider",
+    "@openwork/evidence-daytona": "link:../../../packages/evidence-daytona"
+  }
+}

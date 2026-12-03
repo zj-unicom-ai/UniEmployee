@@ -1,0 +1,635 @@
+{
+  "audit": {
+    "llm_called": false,
+    "documents": {
+      "topics": {
+        "embodied-intelligence": {
+          "raw_documents": 136,
+          "unverified": 0,
+          "needs_review": 0,
+          "triaged": 2,
+          "source_attributed": 134
+        },
+        "ai-frontier": {
+          "raw_documents": 1303,
+          "unverified": 0,
+          "needs_review": 0,
+          "triaged": 150,
+          "source_attributed": 1153
+        },
+        "policy-analysis": {
+          "raw_documents": 5,
+          "unverified": 0,
+          "needs_review": 0,
+          "triaged": 0,
+          "source_attributed": 5
+        }
+      },
+      "overall": {
+        "raw_documents": 1442,
+        "unverified": 0,
+        "needs_review": 0,
+        "triaged": 150,
+        "source_attributed": 1292
+      },
+      "raw_documents": 1442,
+      "as_of": "2026-10-28T15:35:10.879668+00:00"
+    },
+    "observation_counts": [
+      {
+        "topic_id": "ai-frontier",
+        "n": 1601
+      },
+      {
+        "topic_id": "embodied-intelligence",
+        "n": 302
+      },
+      {
+        "topic_id": "policy-analysis",
+        "n": 27
+      }
+    ],
+    "run_states": [
+      {
+        "status": "succeeded",
+        "n": 57
+      },
+      {
+        "status": "completed_with_issues",
+        "n": 13
+      },
+      {
+        "status": "failed",
+        "n": 8
+      }
+    ],
+    "batch_states": [
+      {
+        "status": "completed",
+        "n": 5
+      },
+      {
+        "status": "completed_with_issues",
+        "n": 7
+      }
+    ],
+    "intake_states": [
+      {
+        "status": "done",
+        "stage": "done",
+        "n": 2
+      }
+    ],
+    "recent_failed_runs": [
+      {
+        "source_id": "ms_31e36800a9074c5c83939dbbf964dbb4",
+        "error": "RSS 网络请求失败，请检查来源配置或稍后重试",
+        "finished_at": "2026-10-28T11:44:54.162043+00:00"
+      },
+      {
+        "source_id": "ms_0a7d42511565429a8a2aab3951f76886",
+        "error": "RSS 网络请求失败，请检查来源配置或稍后重试",
+        "finished_at": "2026-10-28T11:50:10.320264+00:00"
+      },
+      {
+        "source_id": "ms_31e36800a9074c5c83939dbbf964dbb4",
+        "error": "RSS 网络请求失败，请检查来源配置或稍后重试",
+        "finished_at": "2026-10-28T10:42:08.513480+00:00"
+      },
+      {
+        "source_id": "ms_31e36800a9074c5c83939dbbf964dbb4",
+        "error": "RSS 网络请求失败，请检查地址或稍后重试",
+        "finished_at": "2026-10-28T10:09:11.263364+00:00"
+      },
+      {
+        "source_id": "ms_0a7d42511565429a8a2aab3951f76886",
+        "error": "RSS 网络请求失败，请检查来源配置或稍后重试",
+        "finished_at": "2026-10-28T10:39:07.224367+00:00"
+      },
+      {
+        "source_id": "ms_6ee1cf768f5d43d9928c8cbf72a88c84",
+        "error": "RSS 网络请求失败，请检查来源配置或稍后重试",
+        "finished_at": "2026-10-28T10:08:10.094672+00:00"
+      },
+      {
+        "source_id": "ms_dcdd953cd3324e12b2c19f0c607b3758",
+        "error": "RSS/Atom XML 解析失败",
+        "finished_at": "2026-10-28T10:02:38.967420+00:00"
+      },
+      {
+        "source_id": "ms_50f61031014348c88b78960e1ebb63f7",
+        "error": "RSS 网络请求失败，请检查来源配置或稍后重试",
+        "finished_at": "2026-10-28T10:02:37.747780+00:00"
+      }
+    ],
+    "invalid_categories": [],
+    "attributed_link_count": 1293,
+    "broken_attributed_links": [],
+    "observations_without_source": [],
+    "judgements": {
+      "embodied-intelligence": {
+        "topic_freshness": "stale",
+        "category_states": {
+          "stale": 9,
+          "current": 3
+        },
+        "new_evidence_count": 134
+      },
+      "ai-frontier": {
+        "topic_freshness": "stale",
+        "category_states": {
+          "stale": 6
+        },
+        "new_evidence_count": 1138
+      },
+      "policy-analysis": {
+        "topic_freshness": "stale",
+        "category_states": {
+          "current": 3,
+          "stale": 2,
+          "missing": 1
+        },
+        "new_evidence_count": 5
+      }
+    },
+    "source_summary_before_fix": {
+      "source_count": 44,
+      "enabled_source_count": 27,
+      "runs": {
+        "succeeded": 57,
+        "completed_with_issues": 13,
+        "failed": 8
+      },
+      "intake_pending": 0,
+      "quality": {
+        "source_attributed": 1317,
+        "needs_review": 11,
+        "triaged": 1594,
+        "unverified": 1899
+      },
+      "as_of": "2026-10-28T15:35:09.992866+00:00"
+    },
+    "source_summary": {
+      "source_count": 44,
+      "enabled_source_count": 27,
+      "runs": {
+        "succeeded": 57,
+        "completed_with_issues": 13,
+        "failed": 8
+      },
+      "intake_pending": 0,
+      "quality": {
+        "unverified": 0,
+        "needs_review": 0,
+        "triaged": 150,
+        "source_attributed": 1292
+      },
+      "as_of": "2026-10-28T15:43:27.268867+00:00"
+    }
+  },
+  "feeds": {
+    "enabled_probes": [
+      {
+        "name": "AWS Machine Learning Blog",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 4.68,
+        "ok": true
+      },
+      {
+        "name": "Ars Technica · AI",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 5.79,
+        "ok": true
+      },
+      {
+        "name": "BioPharma Dive",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 3.56,
+        "ok": true
+      },
+      {
+        "name": "GitHub Blog · AI & ML",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 1.94,
+        "ok": true
+      },
+      {
+        "name": "Google DeepMind",
+        "ok": false,
+        "error": "timed out",
+        "seconds": 5.02
+      },
+      {
+        "name": "IEEE Spectrum Robotics",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 10.16,
+        "ok": true
+      },
+      {
+        "name": "Interconnects",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 6.64,
+        "ok": true
+      },
+      {
+        "name": "Latent Space",
+        "ok": false,
+        "error": "_ssl.c:993: The handshake operation timed out",
+        "seconds": 21.36
+      },
+      {
+        "name": "MIT Technology Review · AI",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 3.63,
+        "ok": true
+      },
+      {
+        "name": "Microsoft Research",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 5.06,
+        "ok": true
+      },
+      {
+        "name": "NVIDIA Blog",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 1.54,
+        "ok": true
+      },
+      {
+        "name": "NVIDIA Technical Blog",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 5.19,
+        "ok": true
+      },
+      {
+        "name": "OpenAI News",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 3.76,
+        "ok": true
+      },
+      {
+        "name": "Product Hunt",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 1.64,
+        "ok": true
+      },
+      {
+        "name": "STAT News",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 1.24,
+        "ok": true
+      },
+      {
+        "name": "Sakana AI",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 5.28,
+        "ok": true
+      },
+      {
+        "name": "Simon Willison",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 2.09,
+        "ok": true
+      },
+      {
+        "name": "TechCrunch · AI",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 1.62,
+        "ok": true
+      },
+      {
+        "name": "The Decoder",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 1.46,
+        "ok": true
+      },
+      {
+        "name": "The Verge · AI",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 1.43,
+        "ok": true
+      },
+      {
+        "name": "arXiv · cs.AI",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 19.74,
+        "ok": true
+      },
+      {
+        "name": "arXiv · cs.CL",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 57.67,
+        "ok": true
+      },
+      {
+        "name": "arXiv · cs.CV",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 82.81,
+        "ok": true
+      },
+      {
+        "name": "arXiv · cs.LG",
+        "ok": false,
+        "error": "The read operation timed out",
+        "seconds": 141.9
+      },
+      {
+        "name": "arXiv · cs.RO",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 156.06,
+        "ok": true
+      },
+      {
+        "name": "极客公园",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 1.85,
+        "ok": true
+      },
+      {
+        "name": "量子位",
+        "status": 200,
+        "parsed": 2,
+        "seconds": 0.1,
+        "ok": true
+      }
+    ],
+    "disabled_sources": [
+      {
+        "name": "36氪",
+        "desired_enabled": false,
+        "health": "unknown",
+        "status": "draft"
+      },
+      {
+        "name": "Berkeley AI Research",
+        "desired_enabled": true,
+        "health": "unknown",
+        "status": "draft"
+      },
+      {
+        "name": "Endpoints News",
+        "desired_enabled": false,
+        "health": "unknown",
+        "status": "draft"
+      },
+      {
+        "name": "Epoch AI",
+        "desired_enabled": true,
+        "health": "unknown",
+        "status": "draft"
+      },
+      {
+        "name": "Fierce Biotech",
+        "desired_enabled": false,
+        "health": "unknown",
+        "status": "draft"
+      },
+      {
+        "name": "Google Research",
+        "desired_enabled": true,
+        "health": "unknown",
+        "status": "draft"
+      },
+      {
+        "name": "Hugging Face Blog",
+        "desired_enabled": true,
+        "health": "unknown",
+        "status": "draft"
+      },
+      {
+        "name": "Import AI",
+        "desired_enabled": true,
+        "health": "unknown",
+        "status": "draft"
+      },
+      {
+        "name": "Mistral AI",
+        "desired_enabled": true,
+        "health": "unknown",
+        "status": "draft"
+      },
+      {
+        "name": "Nature",
+        "desired_enabled": true,
+        "health": "unknown",
+        "status": "draft"
+      },
+      {
+        "name": "Nature Machine Intelligence",
+        "desired_enabled": true,
+        "health": "unknown",
+        "status": "draft"
+      },
+      {
+        "name": "Qwen Blog",
+        "desired_enabled": true,
+        "health": "unknown",
+        "status": "draft"
+      },
+      {
+        "name": "Science News",
+        "desired_enabled": true,
+        "health": "unknown",
+        "status": "draft"
+      },
+      {
+        "name": "The Robot Report",
+        "desired_enabled": false,
+        "health": "unknown",
+        "status": "draft"
+      },
+      {
+        "name": "a16z",
+        "desired_enabled": false,
+        "health": "unknown",
+        "status": "draft"
+      },
+      {
+        "name": "bioRxiv",
+        "desired_enabled": false,
+        "health": "unknown",
+        "status": "draft"
+      },
+      {
+        "name": "medRxiv",
+        "desired_enabled": false,
+        "health": "unknown",
+        "status": "draft"
+      }
+    ],
+    "retries": [
+      {
+        "name": "Google DeepMind",
+        "ok": false,
+        "error": "timed out",
+        "seconds": 5.01
+      },
+      {
+        "name": "Latent Space",
+        "ok": false,
+        "error": "_ssl.c:993: The handshake operation timed out",
+        "seconds": 20.28
+      },
+      {
+        "name": "arXiv · cs.LG",
+        "ok": true,
+        "status": 200,
+        "parsed": 2,
+        "seconds": 80.22
+      }
+    ]
+  },
+  "api_checks": [
+    {
+      "path": "/health",
+      "status": 200,
+      "seconds": 0.03,
+      "total": null,
+      "quality": null
+    },
+    {
+      "path": "/api/market-research/workbench?limit=1",
+      "status": 200,
+      "seconds": 0.03,
+      "total": null,
+      "quality": null
+    },
+    {
+      "path": "/api/market-research/sources",
+      "status": 200,
+      "seconds": 0.93,
+      "total": null,
+      "quality": null
+    },
+    {
+      "path": "/api/market-research/sources/summary",
+      "status": 200,
+      "seconds": 0.86,
+      "total": null,
+      "quality": {
+        "unverified": 0,
+        "needs_review": 0,
+        "triaged": 150,
+        "source_attributed": 1292
+      }
+    },
+    {
+      "path": "/api/market-research/source-documents/summary",
+      "status": 200,
+      "seconds": 0.86,
+      "total": null,
+      "quality": null
+    },
+    {
+      "path": "/api/market-research/collection-batches",
+      "status": 200,
+      "seconds": 0.16,
+      "total": null,
+      "quality": null
+    },
+    {
+      "path": "/api/market-research/intake",
+      "status": 200,
+      "seconds": 0.01,
+      "total": null,
+      "quality": null
+    },
+    {
+      "path": "/api/market-research/source-documents?status=unverified&limit=2",
+      "status": 200,
+      "seconds": 2.47,
+      "total": 0,
+      "quality": null
+    },
+    {
+      "path": "/api/market-research/source-documents?status=needs_review&limit=2",
+      "status": 200,
+      "seconds": 2.53,
+      "total": 0,
+      "quality": null
+    },
+    {
+      "path": "/api/market-research/source-documents?status=triaged&limit=2",
+      "status": 200,
+      "seconds": 2.54,
+      "total": 150,
+      "quality": null
+    },
+    {
+      "path": "/api/market-research/source-documents?status=source_attributed&limit=2",
+      "status": 200,
+      "seconds": 2.65,
+      "total": 1292,
+      "quality": null
+    },
+    {
+      "path": "/api/market-research/source-documents?status=all&limit=2",
+      "status": 200,
+      "seconds": 1.69,
+      "total": 1442,
+      "quality": null
+    },
+    {
+      "path": "/api/market-research/judgements/embodied-intelligence",
+      "status": 200,
+      "seconds": 0.17,
+      "total": null,
+      "quality": null
+    },
+    {
+      "path": "/api/market-research/judgements/ai-frontier",
+      "status": 200,
+      "seconds": 0.09,
+      "total": null,
+      "quality": null
+    },
+    {
+      "path": "/api/market-research/judgements/policy-analysis",
+      "status": 200,
+      "seconds": 0.09,
+      "total": null,
+      "quality": null
+    }
+  ],
+  "tests": {
+    "market": {
+      "tests": "47",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "3.873"
+    },
+    "isolated_backend": {
+      "tests": "682",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "1",
+      "time": "19.109"
+    }
+  },
+  "platform_llm_called": false,
+  "feed_fetch_did_not_persist_documents": true
+}

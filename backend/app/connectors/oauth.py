@@ -443,6 +443,134 @@ def _save_registered_client(
     con.close()
 
 
+def oauth_client_status(connector_id: str) -> dict[str, Any]:
+    """Return non-secret status for an administrator's pre-registered OAuth app."""
+    connector = resources.get_connector(connector_id)
+    config = (connector or {}).get("config") or {}
+    mcp_url = str(config.get("url") or "").strip()
+    issuer = str(config.get("oauth_issuer") or "").strip().rstrip("/")
+    resource = str(config.get("oauth_resource") or mcp_url).strip()
+    try:
+        registered = _get_registered_client(connector_id)
+    except OAuthError:
+        registered = None
+    matches = bool(registered and registered.get("issuer") == issuer
+                   and registered.get("resource") == resource)
+    if matches:
+        return {
+            "configured": True,
+            "client_id": registered.get("client_id", ""),
+            "has_client_secret": bool(registered.get("client_secret")),
+        }
+    configured_id = str(config.get("oauth_client_id") or "").strip()
+    if configured_id:
+        secret = None
+        try:
+            secret = _client_secret_from_env(config)
+        except OAuthError:
+            pass
+        auth_method = str(config.get("oauth_token_endpoint_auth_method") or "").strip()
+        secret_required = auth_method in {"client_secret_post", "client_secret_basic"}
+        return {
+            "configured": bool(configured_id and (secret or not secret_required)),
+            "client_id": configured_id,
+            "has_client_secret": bool(secret),
+        }
+    return {
+        "configured": not bool(config.get("oauth_client_required")),
+        "client_id": "",
+        "has_client_secret": False,
+    }
+
+
+async def configure_oauth_client(
+    connector_id: str,
+    client_id: str,
+    client_secret: str | None,
+) -> dict[str, Any]:
+    """Save a pre-registered OAuth client; secrets are Fernet-encrypted at rest."""
+    connector = resources.get_connector(connector_id)
+    if not connector:
+        raise OAuthError("连接器不存在或已停用。")
+    config = connector.get("config") or {}
+    if not is_oauth_config(config):
+        raise OAuthError("该连接器没有启用 OAuth 2.0。")
+    validate_connector_config(config)
+    _fernet()
+    client_id = str(client_id or "").strip()
+    if not client_id or len(client_id) > 512:
+        raise OAuthError("OAuth Client ID 不能为空且不能超过 512 个字符。")
+    if client_secret is not None:
+        client_secret = str(client_secret).strip()
+        if len(client_secret) > 4096:
+            raise OAuthError("OAuth Client Secret 不能超过 4096 个字符。")
+
+    mcp_url = str(config.get("url") or "").strip()
+    if not mcp_url:
+        raise OAuthError("OAuth 连接器缺少 MCP url。")
+    _parse_https_url(mcp_url, "MCP url")
+    issuer, resource, metadata = await _discover_oauth(config, mcp_url)
+    previous = _get_registered_client(connector_id)
+    if not client_secret:
+        if (not previous or previous.get("client_id") != client_id
+                or previous.get("issuer") != issuer or previous.get("resource") != resource
+                or not previous.get("client_secret")):
+            raise OAuthError("请输入 OAuth Client Secret。")
+        client_secret = str(previous["client_secret"])
+
+    changed = (
+        not previous
+        or previous.get("issuer") != issuer
+        or previous.get("resource") != resource
+        or previous.get("client_id") != client_id
+        or previous.get("client_secret") != client_secret
+    )
+    _save_registered_client(
+        connector_id, issuer=issuer, resource=resource, metadata=metadata,
+        client_id=client_id, client_secret=client_secret,
+    )
+    if changed:
+        con = _conn()
+        con.execute("DELETE FROM connector_oauth_states WHERE connector_id=?", (connector_id,))
+        con.execute("DELETE FROM connector_oauth_connections WHERE connector_id=?", (connector_id,))
+        con.commit()
+        con.close()
+    return {
+        "configured": True,
+        "client_id": client_id,
+        "has_client_secret": bool(client_secret),
+        "issuer": issuer,
+        "authorization_endpoint": str(metadata.get("authorization_endpoint") or ""),
+        "token_endpoint": str(metadata.get("token_endpoint") or ""),
+    }
+
+
+async def discover_oauth_service(connector_id: str) -> dict[str, Any]:
+    """Discover MCP OAuth metadata without signing in or persisting credentials."""
+    connector = resources.get_connector(connector_id)
+    if not connector:
+        raise OAuthError("连接器不存在或已停用。")
+    config = connector.get("config") or {}
+    if not is_oauth_config(config):
+        raise OAuthError("该连接器没有启用 OAuth 2.0。")
+    validate_connector_config(config)
+    mcp_url = str(config.get("url") or "").strip()
+    if not mcp_url:
+        raise OAuthError("OAuth 连接器缺少 MCP url。")
+    _parse_https_url(mcp_url, "MCP url")
+    issuer, resource, metadata = await _discover_oauth(config, mcp_url)
+    return {
+        "url": mcp_url,
+        "issuer": issuer,
+        "resource": resource,
+        "authorization_endpoint": str(metadata.get("authorization_endpoint") or ""),
+        "token_endpoint": str(metadata.get("token_endpoint") or ""),
+        "scopes_supported": metadata.get("scopes_supported") or [],
+        "dynamic_registration": bool(metadata.get("registration_endpoint")),
+        "mcp_oauth": True,
+    }
+
+
 async def _register_client(
     connector_id: str,
     config: dict[str, Any],
@@ -670,6 +798,54 @@ def _save_connection(context: dict[str, Any], tokens: dict[str, Any]) -> None:
     con.close()
 
 
+def store_personal_access_token(
+    connector_id: str,
+    user_id: str,
+    tenant_id: str,
+    token: str,
+) -> None:
+    """Store a user-scoped bearer token in the same encrypted credential vault."""
+    _fernet()
+    token = str(token or "").strip()
+    if not token or len(token) > 4096:
+        raise OAuthError("GitHub Personal Access Token 无效。")
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    credentials = {
+        "access_token": token,
+        "refresh_token": "",
+        "expires_at": None,
+        "token_type": "Bearer",
+        "scope": "",
+        "credential_type": "github_pat",
+    }
+    con = _conn()
+    con.execute(
+        "INSERT INTO connector_oauth_connections(connector_id,user_id,tenant_id,"
+        "credentials_ciphertext,status,expires_at,scopes,connected_at,updated_at) "
+        "VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(connector_id,user_id,tenant_id) DO UPDATE SET "
+        "credentials_ciphertext=excluded.credentials_ciphertext,status='connected',"
+        "expires_at=NULL,scopes='',connected_at=excluded.connected_at,updated_at=excluded.updated_at",
+        (connector_id, user_id, tenant_id, _seal(credentials), "connected", None, "", now, now),
+    )
+    con.commit()
+    con.close()
+
+
+class _StaticBearerAuth(httpx.Auth):
+    """Bearer auth used to validate a submitted PAT before it is persisted."""
+
+    async def async_auth_flow(self, request: httpx.Request):
+        request.headers["Authorization"] = f"Bearer {self.token}"
+        yield request
+
+    def __init__(self, token: str) -> None:
+        self.token = token
+
+
+def bearer_auth_for_token(token: str) -> httpx.Auth:
+    return _StaticBearerAuth(token)
+
+
 async def finish_authorization(code: str, state: str) -> dict[str, str]:
     context = _consume_state(state)
     connector = resources.get_connector(str(context["connector_id"]))
@@ -699,7 +875,10 @@ async def finish_authorization(code: str, state: str) -> dict[str, str]:
         "POST", endpoint, field="token endpoint",
         allow_private=bool(context.get("allow_private")),
         form=form,
-        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        headers={
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Accept": "application/json",
+        },
         auth=auth,
     )
     if response.status_code >= 400:
@@ -732,21 +911,46 @@ def consume_denied_authorization(state: str) -> dict[str, str]:
     }
 
 
+def credential_connector_ids(user_id: str, tenant_id: str) -> list[str]:
+    """IDs only: retained credentials remain removable after access is revoked."""
+    con = _conn()
+    try:
+        rows = con.execute(
+            "SELECT connector_id FROM connector_oauth_connections WHERE user_id=? AND tenant_id=?",
+            (user_id, tenant_id),
+        ).fetchall()
+        return [str(row["connector_id"]) for row in rows]
+    finally:
+        con.close()
+
+
 def connection_status(connector_id: str, user_id: str, tenant_id: str) -> dict[str, Any]:
     con = _conn()
     row = con.execute(
-        "SELECT status,expires_at,scopes,connected_at,updated_at "
+        "SELECT status,expires_at,scopes,connected_at,updated_at,credentials_ciphertext "
         "FROM connector_oauth_connections WHERE connector_id=? AND user_id=? AND tenant_id=?",
         (connector_id, user_id, tenant_id),
     ).fetchone()
     con.close()
     if not row:
-        return {"status": "disconnected", "expires_at": None, "scopes": "", "connected_at": None}
+        return {"status": "disconnected", "expires_at": None, "scopes": "", "connected_at": None,
+                "credential_type": None}
     out = dict(row)
+    ciphertext = out.pop("credentials_ciphertext", None)
+    try:
+        out["credential_type"] = _unseal(ciphertext).get("credential_type") or "oauth"
+    except OAuthError:
+        out["credential_type"] = "oauth"
+        out["status"] = "reauthorization_required"
     if out.get("status") == "connected" and out.get("expires_at"):
         if int(out["expires_at"]) <= int(time.time()):
             out["status"] = "refresh_required"
     return out
+
+
+def runtime_connection_usable(status: dict[str, Any]) -> bool:
+    """Whether a tool request may proceed and refresh credentials if needed."""
+    return status.get("status") in {"connected", "refresh_required"}
 
 
 def disconnect(connector_id: str, user_id: str, tenant_id: str) -> bool:
@@ -804,6 +1008,15 @@ async def _refresh_credentials(
     async with lock:
         credentials, _ = _connection_credentials(connector_id, user_id, tenant_id)
         access = str(credentials.get("access_token") or "")
+        if credentials.get("credential_type") == "github_pat":
+            if not access:
+                raise OAuthReauthorizationRequired("GitHub Personal Access Token 缺失，请重新连接。")
+            if force and access == previous_access_token:
+                _save_refreshed_credentials(
+                    connector_id, user_id, tenant_id, credentials, "reauthorization_required"
+                )
+                raise OAuthReauthorizationRequired("GitHub Personal Access Token 已被拒绝，请重新连接。")
+            return access
         expires_at = credentials.get("expires_at")
         still_valid = not expires_at or int(expires_at) > int(time.time()) + _REFRESH_SKEW_SECONDS
         if still_valid and (not force or access != previous_access_token):
@@ -832,7 +1045,10 @@ async def _refresh_credentials(
         response = await _request(
             "POST", token_endpoint, field="token endpoint",
             allow_private=bool(credentials.get("allow_private")), form=form,
-            headers={"Content-Type": "application/x-www-form-urlencoded"}, auth=auth,
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Accept": "application/json",
+            }, auth=auth,
         )
         if response.status_code >= 400:
             error_code = ""

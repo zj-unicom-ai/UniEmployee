@@ -13,11 +13,11 @@ Through its five-layer capability model — **Employee → Workflow/SOP → Skil
 
 ## Highlights
 
-- 🧑‍💼 **Digital Employee Building & Management** — Persona, model, skills, tools, knowledge bases, SOPs, and connectors are configured through a web UI; the runtime reads from the catalog database. Eight example employees ship out of the box, with assignment, soft-delete, and restore. Employee YAML files are seed sources; changing them does not re-seed an existing catalog automatically.
+- 🧑‍💼 **Digital Employee Building & Management** — Persona, model, skills, tools, knowledge bases, SOPs, and connectors are configured through a web UI; the runtime reads from the catalog database. Eight examples cover six core roles and two specialist analysis workbenches, with assignment, soft-delete, and restore. Employee YAML files are seed sources; changing them does not re-seed an existing catalog automatically.
 - 🧩 **Process Skills & SOPs** — Skills are captured as `SKILL.md` playbooks (with trigger conditions and execution steps), seeded into the Store for the model to consult on demand — no more skipping steps from memory. Critical business flows can be hardened as StateGraph state machines (with human approval nodes) to guarantee multi-step accuracy.
 - 📊 **Data Analysis & Reporting Workbench** — `xiaoshu` has a dedicated `/app/analyst` workbench with database, uploaded-table, knowledge-base, and connector data sources. SQL is protected by AST-level read-only validation, table allowlists, row limits, and server-side timeouts. Reports and market briefings render as downloadable HTML dashboards through the `REPORT_HTML_START/END` channel.
 - 📚 **Enterprise Knowledge & Business Ontology** — FAQ, product wiki, RAGFlow, and structured business ontology are integrated. Ontology features include entities, relations, multi-hop paths, customer 360, fault-impact analysis, authorized conversational write-back, provenance, and audit trails.
-- 🔌 **Connector & Tool Ecosystem** — Connect CRM, news, and Playwright browser automation through MCP (stdio and npx). Built-in tools cover tickets, search, knowledge, documents, data analysis, ontology queries, and publishing.
+- 🔌 **Connector & Tool Ecosystem** — Connect CRM, news, Playwright browser automation, and remote OAuth services through MCP. A separate `/mcp/agent` gateway serves authorized third-party clients. Built-in tools cover tickets, search, knowledge, documents, data analysis, ontology queries, and publishing.
 - 🧠 **Cross-Session Long-Term Memory** — Isolated by `(user_id, employee_id)`, persisted to the `store` database, and survives restarts. Digital employees remember customer preferences and keep improving.
 - 📏 **Automatic Long-Conversation Compaction** — Built on deepagents' `SummarizationMiddleware`: when a conversation hits the threshold (**85% of the model's context window**, or **170k tokens** when no window profile exists), older messages are folded into a summary, with full history saved to `/conversation_history/{thread_id}.md` for later inspection. Old tool arguments are slimmed first, and the model auto-compacts and retries on context-overrun errors — long conversations never blow the context or break.
 - 👀 **End-to-End Observability** — Every conversation / approval resume = one run, recording the inputs and outputs, latency, and token consumption of every LLM and tool call, replayable for debugging.
@@ -25,12 +25,19 @@ Through its five-layer capability model — **Employee → Workflow/SOP → Skil
 - ⏱️ **Automations** — Cron schedules and webhook events trigger the same runtime used by chat, including memory, guardrails, traces, and approvals.
 - 🧰 **Multiple execution backends** — Employees can use `state`, `local_shell`, `standard`, or `sandbox`; `net-ops` can route each conversation to an OpenSandbox container.
 - 📱 **Web Chat + IM Extension Architecture** — In-platform web chat and IM channel framework are available today; external WeChat / WeCom / Feishu / DingTalk providers remain planned.
+- 🖥️ **Desktop Workbench** — `desktop-workspace/` provides local workspaces, task sessions, files, models, skills, and device permission controls. Users can sign in to UniEmployee and sync personal MCP connectors that were assigned in the web app and authorized by that user. Provider credentials remain server-side; the desktop Agent calls them through an authenticated MCP bridge.
 
 ## Demo
 
 A one-minute video tour of UniEmployee: the digital employee chat workspace (streaming answers with visible thinking / tool calls), HITL human approval, end-to-end execution traces, employee & resource-center configuration, and the enterprise knowledge ontology.
 
 https://github.com/user-attachments/assets/73de95eb-4b26-4ddb-9145-6e1e3c3ad2c2
+
+## Documentation
+
+- [Desktop app and Web connector workflow](docs/guide/desktop-app-capability-guide.md)
+- [Personal OAuth connector permissions](docs/guide/connector-module-logic.md)
+- [MCP gateway for third-party clients](docs/guide/mcp-gateway.md)
 
 ## Getting Started
 
@@ -39,6 +46,7 @@ https://github.com/user-attachments/assets/73de95eb-4b26-4ddb-9145-6e1e3c3ad2c2
 - macOS / Linux / Windows, Python **3.12+**
 - Docker (for the PostgreSQL database; if you already run PG, see [Data Storage](#data-storage))
 - Node.js **18+** (for frontend dev mode)
+- Desktop development requires Node.js **>=24.22.1 and <25** and pnpm 11; see the [desktop app guide](docs/guide/desktop-app-capability-guide.md)
 - Any OpenAI Chat Completions-compatible model endpoint and API key (e.g. DeepSeek, OpenAI)
 - No GPU required by the app itself — hardware needs depend on your chosen model service
 
@@ -147,7 +155,7 @@ The ceiling of a digital employee's capability is its depth of understanding of 
 - **Provenance** — answers trace back to original documents and section slices, supporting verification and audit.
 - **Retrieval debugging** — admins can type a question and instantly see which knowledge fragments hit, from which documents, with what relevance — making knowledge governable.
 
-The current release ships with a product FAQ knowledge base, markdown product wiki retrieval, and RAGFlow deep-knowledge integration: knowledge is assigned per employee, and retrieval results carry source citations. The ontology features (typed concepts, semantic relations, retrieval debug panel) are under active development.
+The current release ships with a product FAQ knowledge base, markdown product wiki retrieval, RAGFlow deep-knowledge integration, and a structured business ontology with schema, entity, relation, multi-hop path, customer 360, fault-impact, and audited write-back capabilities. Knowledge is assigned per employee, and retrieval results carry source citations.
 
 ## Built-in Digital Employees
 
@@ -161,6 +169,8 @@ The current release ships with a product FAQ knowledge base, markdown product wi
 | `net-ops` | Network operations expert | Fault impact analysis, ops metrics analysis, resource capacity analysis, SOP routing | — |
 | `market-intel` | Market intelligence analyst (Xiaocha) | Daily briefings, competitor deep dives, market alert triage | newsnow, Playwright |
 | `insurance-analyst` | Insurance operations analyst (Xiaobaoxi) | Premiums, loss ratio, renewal rate, channel contribution, anomaly analysis | — |
+
+The first six entries are the core employee roles. `market-intel` and `insurance-analyst` are specialist analysis examples with dedicated workflows.
 
 > Built-in skills live in `backend/skills/` (each with a `SKILL.md` playbook). The `frontend-design` skill is based on [Matt Pocock](https://github.com/mattpocock)'s open-source skill library and distributed under [Apache License 2.0](backend/skills/frontend-design/LICENSE.txt), with the original license attached therein.
 
@@ -183,7 +193,8 @@ UniEmployee/
 │   │   ├── scheduler.py      # Automation scheduler loop
 │   │   ├── sandbox_mgr.py    # Per-conversation OpenSandbox management
 │   │   ├── workflows/        # StateGraph state-machine workflows
-│   │   ├── connectors/       # MCP connectors (CRM stdio, RAGFlow)
+│   │   ├── connectors/       # MCP client connectors (stdio, remote HTTP OAuth)
+│   │   ├── mcp_gateway/      # Inbound MCP service for Claude Code / Cursor and similar clients
 │   │   ├── approvals.py      # HITL approval tickets (persisted + timeout-reject)
 │   │   ├── traces.py         # Execution tracing (traces DB)
 │   │   ├── auth.py           # bcrypt + JWT auth
@@ -191,6 +202,7 @@ UniEmployee/
 │   ├── employees/*.yaml      # Employee seed definitions (seeded into an empty catalog)
 │   └── skills/               # Built-in skills (SKILL.md + frontmatter)
 ├── frontend/                 # Vue 3 + Vite + Naive UI + Pinia admin console
+├── desktop-workspace/        # Electron + React local Agent workbench and UniEmployee MCP bridge
 ├── tests/                    # pytest (fixtures force temporary SQLite DBs — no real data touched)
 ├── scripts/init_postgres.sql # Database-creation SQL (run automatically on first docker boot)
 ├── scripts/init_postgres.sh  # Idempotent script for existing PG instances
@@ -224,7 +236,7 @@ Quick local start: `docker compose up -d db` (7 databases are created automatica
 | `JWT_EXPIRE_HOURS` | `24` | Token lifetime (hours) |
 | `LOG_LEVEL` / `LOG_FILE` | `INFO` / empty | Log level / file path |
 | `DB_BACKEND` / `POSTGRES_*` | `postgres` | Database backend and connection params (host/port/user/password/db prefix) |
-| `APP_VERSION` | `0.25.0` | Printed at /health and in logs; can be overridden |
+| `APP_VERSION` | `1.0.0` | Printed at /health and in logs; can be overridden |
 | `PRODUCT_WIKI_DIR` | `product-wiki/` | Markdown product-KB directory for the sales skill |
 | `RAGFLOW_BASE_URL` / `RAGFLOW_API_KEY` / `RAGFLOW_DATASET_IDS` | — | RAGFlow integration (optional) |
 | `SANDBOX_ENABLED` / `SANDBOX_DOMAIN` / `SANDBOX_IMAGE` | off / `localhost:8090` / `uniemployee/sandbox:py312-data` | OpenSandbox switch, service address, and image |
@@ -257,7 +269,7 @@ Slow tests (real network / browser) are marked with `@pytest.mark.slow` and skip
 
 ## Channel Integration
 
-In-platform **web chat** is supported today, covering the full conversation / history / trace chain.
+In-platform **web chat** covers the full conversation / history / trace chain. The desktop app is a separate local workbench built on an OpenCode engine and local permission model. Both surfaces can use a user's assigned personal MCP connectors through UniEmployee authentication, while employee runtime bindings and personal connector grants remain separate.
 
 The platform already implements an IM channel extension architecture: each channel can have a configured provider with multiple digital employees attached, and the in-platform IM page reuses the SSE conversation flow. External WeChat / WeCom / Feishu / DingTalk providers are not included in the current release.
 

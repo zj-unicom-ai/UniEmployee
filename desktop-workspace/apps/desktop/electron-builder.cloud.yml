@@ -1,0 +1,12 @@
+extends: ./electron-builder.base.yml
+appId: com.uniemployee.desktop
+productName: UniEmployee Cloud
+extraMetadata:
+  openworkDistribution: cloud
+protocols:
+  - name: UniEmployee Cloud
+    schemes:
+      - uniemployee
+linux:
+  executableName: openwork-cloud
+artifactName: openwork-cloud-${os}-${arch}-${version}.${ext}

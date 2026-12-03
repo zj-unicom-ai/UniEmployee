@@ -3,12 +3,13 @@
 供客户经理数字员工使用，在拜访客户后根据客户信息和推荐产品生成方案文档。
 文档包含：客户信息、需求分析、推荐产品方案表格、方案优势、售后服务承诺。
 """
-import os
+import re
 import time
+import uuid
 from datetime import datetime
 
 from docx import Document                     # python-docx：Word 文档操作库
-from docx.shared import Pt, Inches, Cm, RGBColor
+from docx.shared import Pt, Cm, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from langchain.tools import tool
@@ -17,6 +18,13 @@ from langgraph.config import get_config
 from app.paths import WORKSPACE_DATA
 
 DATA_DIR = WORKSPACE_DATA        # 文档输出目录
+
+
+def _safe_filename_part(value: str) -> str:
+    """Keep user-supplied names inside a plain filename component."""
+    value = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", str(value))
+    value = value.strip(" ._")[:80]
+    return value or "未命名客户"
 
 
 @tool
@@ -57,13 +65,21 @@ def generate_solution_doc(
             "请在正常会话运行时调用此工具。"
         )
 
-    # 用户专属文档目录（workspace/data/<user_id>/）
-    user_dir = DATA_DIR / user_id
+    customer_name = str(customer_name or "").strip()
+    if not customer_name:
+        raise ValueError("customer_name 不能为空。")
+
+    # 用户专属文档目录（workspace/data/<user_id>/）。显式检查路径边界，
+    # 避免异常身份值把文件写出工作区。
+    data_root = DATA_DIR.resolve()
+    user_dir = (data_root / str(user_id)).resolve()
+    if not user_dir.is_relative_to(data_root):
+        raise RuntimeError("运行时用户目录无效，拒绝在工作区外写入文档。")
     user_dir.mkdir(parents=True, exist_ok=True)
 
-    # 生成唯一文件名：解决方案_客户名_时间戳.docx
+    # 生成唯一文件名，客户名只作为普通文件名片段。
     ts = time.strftime("%Y%m%d_%H%M%S")
-    filename = f"解决方案_{customer_name}_{ts}.docx"
+    filename = f"解决方案_{_safe_filename_part(customer_name)}_{ts}_{uuid.uuid4().hex[:8]}.docx"
     filepath = user_dir / filename
 
     doc = Document()
@@ -77,7 +93,7 @@ def generate_solution_doc(
 
     # ---- 封面标题 ----
     title = doc.add_heading("", level=0)
-    run = title.add_run(f"智选智能硬件 · 客户解决方案")
+    run = title.add_run("客户解决方案")
     run.font.size = Pt(22)
     run.font.color.rgb = RGBColor(0x1E, 0x40, 0x73)
     title.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -151,35 +167,16 @@ def generate_solution_doc(
         run.font.size = Pt(14)
         run.font.color.rgb = RGBColor(0xC0, 0x39, 0x2B)
 
-    # ---- 四、方案优势（固定模板） ----
-    doc.add_heading("四、方案优势", level=1)
-    advantages = [
-        "全系产品原厂正品，享受完整质保服务",
-        "支持企业批量采购优惠，量大价优",
-        "免费上门安装调试（限市区范围内）",
-        "7×24 小时售后技术支持",
-        "提供 15 天价保服务，采购无忧",
-    ]
-    for adv in advantages:
-        doc.add_paragraph(adv, style="List Bullet")
-
-    # ---- 五、售后服务承诺（固定模板） ----
-    doc.add_heading("五、售后服务承诺", level=1)
-    doc.add_paragraph("本方案所含产品均享受以下售后服务：")
-    services = [
-        "整机保修 1 年，主要部件保修 2 年",
-        "保修期内非人为损坏免费维修",
-        "客服热线：400-800-1234（工作日 9:00-21:00）",
-        "维修寄修地址：深圳市南山区科技园南区 A3 栋 2F",
-    ]
-    for s in services:
-        doc.add_paragraph(s, style="List Bullet")
+    # 只写入调用方提供的业务内容，不附带未经确认的价格、质保或服务承诺。
+    if notes:
+        doc.add_heading("四、方案备注", level=1)
+        doc.add_paragraph(notes)
 
     # ---- 页脚声明 ----
     doc.add_paragraph()
     footer_p = doc.add_paragraph()
     footer_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    run = footer_p.add_run("— 本方案由智选智能硬件客户经理自动生成，仅供参考 —")
+    run = footer_p.add_run("— 本方案由 UniEmployee 生成，内容以确认的业务信息为准 —")
     run.font.size = Pt(9)
     run.font.color.rgb = RGBColor(0xAA, 0xAA, 0xAA)
     run.italic = True

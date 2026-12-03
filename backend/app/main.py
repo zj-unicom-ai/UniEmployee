@@ -27,7 +27,7 @@ from app.errors import register_exception_handlers
 from app.streaming import recover_conversations
 from app.routes import router as app_router
 
-APP_VERSION = os.environ.get("APP_VERSION", "0.25.0")
+APP_VERSION = os.environ.get("APP_VERSION", "1.0.0")
 log = get_logger("app.main")
 
 # 用户被标记 must_change_password 时仍可访问的接口：登录、改密、当前用户信息。
@@ -143,6 +143,7 @@ async def lifespan(app):
         runtime.set_store(store)
         await runtime.warmup_all()
         await recover_conversations()
+        await stack.enter_async_context(gateway_mcp_lifespan(app))
         market_research_mcp_app = getattr(
             app.state, "market_research_mcp_http_app", None)
         if market_research_mcp_app is not None:
@@ -264,6 +265,16 @@ async def health():
 
 # 挂载 API 路由
 app.include_router(app_router)
+from app.mcp_gateway.router import (
+    discovery_router as mcp_gateway_discovery_router,
+    gateway_mcp_lifespan,
+    gateway_tokens_router,
+    mount_gateway_mcp,
+)
+
+app.include_router(mcp_gateway_discovery_router)
+app.include_router(gateway_tokens_router)
+mount_gateway_mcp(app)
 
 # 小察研究工作台的入站 MCP，供外部定时采集智能体写入结构化观察。
 from app.mcp_servers.market_research import mount_market_research_mcp

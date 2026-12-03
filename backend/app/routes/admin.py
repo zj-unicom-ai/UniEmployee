@@ -39,6 +39,45 @@ async def admin_catalog():
     return catalog.catalog()
 
 
+@router.get("/connector-presets")
+async def admin_connector_presets():
+    """返回 MCP 连接器预置目录，并标记哪些已被管理员添加到组织。"""
+    from app.connectors.presets import CONNECTOR_PRESETS
+    # 读取已有连接器的 id 集合，用于标记"已添加"
+    existing_ids: set[str] = set()
+    try:
+        from app.catalog.db import _conn
+        con = _conn()
+        rows = con.execute("SELECT id FROM connectors WHERE deleted_at IS NULL").fetchall()
+        con.close()
+        existing_ids = {r[0] for r in rows}
+    except Exception:
+        pass
+    return {
+        "presets": [
+            {**p, "config": None, "already_added": p["id"] in existing_ids}  # 不把完整 config 返回给前端列表
+            for p in CONNECTOR_PRESETS
+        ]
+    }
+
+
+@router.post("/connector-presets/{preset_id}/add")
+async def admin_add_preset_connector(preset_id: str, request: Request,
+                                     admin: dict = Depends(auth.require_admin)):
+    """把预置连接器一键写入组织。已存在时返回 409。"""
+    from app.connectors.presets import PRESET_MAP
+    preset = PRESET_MAP.get(preset_id)
+    if not preset:
+        raise HTTPException(404, "预置不存在")
+    from app.catalog import resources
+    if resources.get_connector(preset["id"]):
+        raise HTTPException(409, "此连接器已经添加过了")
+    resources.create_connector(preset["id"], preset["name"], preset.get("description", ""), preset["config"])
+    audit.log("create", "connector", preset["id"], admin, request,
+              after={"name": preset["name"], "source": "preset"})
+    return {"ok": True, "id": preset["id"], "name": preset["name"]}
+
+
 @router.get("/defaults")
 async def admin_defaults():
     return {"model": os.environ.get("MODEL_NAME", "openai:deepseek-v4-flash")}
@@ -417,6 +456,59 @@ async def del_connector(conn_id: str, request: Request,
         runtime.invalidate(e)
     audit.log("delete", "connector", conn_id, admin, request, before=before)
     return {"ok": True, "invalidated": affected}
+
+
+@router.get("/connectors/{conn_id}/assignments")
+async def list_connector_assignments(conn_id: str,
+                                     admin: dict = Depends(auth.require_admin)):
+    connector = catalog.get_connector(conn_id)
+    if not connector:
+        raise HTTPException(404, "连接器不存在")
+    tenant_id = str(admin.get("tenant_id") or "default")
+    users = catalog.list_connector_user_assignments(conn_id, tenant_id)
+    return {
+        "connector_id": conn_id,
+        "users": users,
+        "user_ids": [user["user_id"] for user in users],
+    }
+
+
+@router.put("/connectors/{conn_id}/assignments")
+async def save_connector_assignments(conn_id: str, body: dict, request: Request,
+                                     admin: dict = Depends(auth.require_admin)):
+    connector = catalog.get_connector(conn_id)
+    if not connector:
+        raise HTTPException(404, "连接器不存在")
+    user_ids = body.get("user_ids")
+    if not isinstance(user_ids, list) or len(user_ids) > 500:
+        raise HTTPException(422, "user_ids 必须是最多 500 人的数组")
+    normalized_ids = list(dict.fromkeys(
+        value.strip() for value in user_ids
+        if isinstance(value, str) and value.strip()
+    ))
+    if len(normalized_ids) != len(user_ids):
+        raise HTTPException(422, "user_ids 中包含无效用户 ID")
+
+    tenant_id = str(admin.get("tenant_id") or "default")
+    before = [user["user_id"] for user in
+              catalog.list_connector_user_assignments(conn_id, tenant_id)]
+    existing_user_ids = set(before)
+    for user_id in normalized_ids:
+        user = catalog.get_user(user_id)
+        if not user:
+            raise HTTPException(422, f"用户不存在：{user_id}")
+        if str(user.get("tenant_id") or "default") != tenant_id:
+            raise HTTPException(403, "只能为当前租户的用户分配连接器")
+        if user.get("status") != "active" and user_id not in existing_user_ids:
+            raise HTTPException(422, f"用户已停用：{user_id}")
+
+    catalog.replace_connector_user_assignments(
+        conn_id, tenant_id, normalized_ids, granted_by=admin["id"])
+    after = [user["user_id"] for user in
+             catalog.list_connector_user_assignments(conn_id, tenant_id)]
+    audit.log("update", "connector_assignments", conn_id, admin, request,
+              before={"user_ids": before}, after={"user_ids": after})
+    return {"connector_id": conn_id, "user_ids": after}
 
 
 # ---- 组织管理 ----

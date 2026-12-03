@@ -39,6 +39,22 @@ UniEmployee 通过环境变量配置，应用启动时由 `backend/app/main.py` 
 与 `OIDC_ORG_MAP`（均为 JSON）把身份源的组和部门码映射为平台角色、组织；身份源
 原始角色不会被直接信任。启用 SSO 后，只有标记为紧急管理员的本地帐号可用密码登录。
 
+## 个人 OAuth MCP 连接器
+
+桌面个人连接器和 Web 端“我的连接器”需要以下服务端配置。每位用户在 Web 端自行完成服务商授权；提供商 token 由后端加密保存，不会发给桌面客户端。
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `CONNECTOR_OAUTH_REDIRECT_URI` | 未配置 | OAuth 服务商登记的回调地址，例如 `https://your-host.example/api/connectors/oauth/callback`。生产部署需使用可访问的 HTTPS 地址 |
+| `CONNECTOR_OAUTH_ENCRYPTION_KEY` | 未配置 | 加密个人 OAuth/PAT 凭据的 Fernet key；必须长期稳定保管，更换会使已保存凭据无法解密 |
+| `CONNECTOR_OAUTH_CLIENT_SECRET_<NAME>` | 未配置 | 仅自定义 OAuth 配置引用此类环境变量时使用；不得把 client secret 原文写进 catalog |
+
+GitHub 和 Slack 预设还要求管理员注册自己的 OAuth App 并配置对应 client ID/secret。完整授权、撤权和服务商要求见 [OAuth MCP 连接器配置](./oauth-mcp-connectors.md) 与 [Web/桌面连接器链路](./connector-module-logic.md)。
+
+## MCP 服务端网关
+
+第三方 MCP 客户端访问 `/mcp/agent` 使用独立网关 token，与 Web/桌面的 JWT 会话分开签发和撤销。反向代理部署应配置 `MCP_GATEWAY_PUBLIC_URL` 为外部可访问的 HTTPS 根地址；token 和能力白名单在管理员的 MCP 网关页面管理。详见 [MCP 网关指南](./mcp-gateway.md)。
+
 ## 部署模式与演示数据
 
 生产接入真实数据时，先在 `.env` 设置 `APP_ENV=production`。该模式关闭演示本体播种，阻止静态 mock CRM 与 CRM Lab 工具加载；旧库若仍有 default 租户未审核的 `seed` 来源本体实例或实验 CRM 指派，启动会明确报错，不自动删除数据。请先核对来源、迁移或隔离，再重新启动。

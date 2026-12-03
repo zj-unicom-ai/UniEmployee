@@ -43,14 +43,18 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 # ---- JWT ----
 
-def create_token(user: dict) -> str:
+def create_token(user: dict, *, expires_by: int | None = None) -> str:
+    now = datetime.now(timezone.utc)
+    expires = now + timedelta(hours=EXPIRE_HOURS)
+    if expires_by is not None:
+        expires = min(expires, datetime.fromtimestamp(expires_by, timezone.utc))
     payload = {
         "sub": user["id"],
         "username": user["username"],
         "role": user["role"],
         "tenant_id": user.get("tenant_id", "default"),
-        "exp": datetime.now(timezone.utc) + timedelta(hours=EXPIRE_HOURS),
-        "iat": datetime.now(timezone.utc),
+        "exp": expires,
+        "iat": now,
     }
     return jwt.encode(payload, SECRET, algorithm=ALGO)
 
@@ -97,10 +101,13 @@ def local_login_allowed(user: dict) -> bool:
     return not oidc_enabled() or bool(user.get("is_emergency_admin"))
 
 
-def oidc_transaction(state: str, nonce: str, next_url: str) -> str:
-    return jwt.encode({"typ": "oidc_txn", "state": state, "nonce": nonce,
-                       "next": next_url, "exp": datetime.now(timezone.utc) + timedelta(minutes=10)},
-                      SECRET, algorithm=ALGO)
+def oidc_transaction(state: str, nonce: str, next_url: str,
+                     desktop_code_challenge: str | None = None) -> str:
+    payload = {"typ": "oidc_txn", "state": state, "nonce": nonce,
+               "next": next_url, "exp": datetime.now(timezone.utc) + timedelta(minutes=10)}
+    if desktop_code_challenge:
+        payload.update({"desktop": True, "code_challenge": desktop_code_challenge})
+    return jwt.encode(payload, SECRET, algorithm=ALGO)
 
 
 def decode_oidc_transaction(value: str | None, state: str) -> dict:

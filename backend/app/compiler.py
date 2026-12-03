@@ -24,12 +24,13 @@ from langchain_mcp_adapters.client import MultiServerMCPClient
 from app.spec import EmployeeSpec
 from app.subagent_budget import SubagentBudgetMiddleware, policy as subagent_budget_policy
 from app.tools.kb import create_ticket
-from app.tools.data_tools import get_my_id
+from app.tools.data_tools import get_my_id, run_python
 from app.tools.search import bocha_search
 from app.tools.time_tools import get_current_time
 from app.tools.publish_tools import publish_briefing
 from app.tools.market_research import save_market_observation, save_market_judgement
 from app.tools.ppt_tools import generate_china_unicom_ppt
+from app.tools.doc_tools import generate_solution_doc
 from app.tools.wiki_tools import query_product_wiki, list_product_catalog
 from app.workflows.refund import make_start_refund
 # 数据分析员工 SQL 工具集（从 Aix-DB 适配搬迁）
@@ -40,6 +41,7 @@ from app.sandbox_mgr import RoutingSandboxBackend, enabled as sandbox_enabled
 from app.demo_isolation import ensure_connector_allowed, is_production
 from app.security_tasks import policy as security_policy
 from app.security_tasks.tools import TOOLS as SECURITY_TOOLS
+from app.connectors.mcp_runtime import tool_policy_allows
 
 ROOT = Path(__file__).resolve().parent.parent
 VENV_BIN = str(ROOT / ".venv" / "bin")
@@ -55,11 +57,14 @@ ALL_LOCAL_TOOLS = {
     "bocha_search": bocha_search,
     "get_my_id": get_my_id,
     "get_current_time": get_current_time,
+    # 数据目录直接跑 pandas/matplotlib（biz-analyzer / insurance-analyst 依赖）
+    "run_python": run_python,
     # 市场简报发布（需人工审批，interrupt_on 由 tools.needs_approval 自动派生）
     "publish_briefing": publish_briefing,
     "save_market_observation": save_market_observation,
     "save_market_judgement": save_market_judgement,
     "generate_china_unicom_ppt": generate_china_unicom_ppt,
+    "generate_solution_doc": generate_solution_doc,
     # 兼容旧员工配置；实现已改为 RAGFlow 检索，不再读取本地 product-wiki。
     "query_product_wiki": query_product_wiki,
     "list_product_catalog": list_product_catalog,
@@ -394,9 +399,12 @@ async def _assemble_tools(spec: EmployeeSpec, checkpointer=None,
     # MCP Manager 落地重试/健康检查/进程回收后应移除该开关。
     if spec.mcp_servers and os.environ.get("MCP_DISABLED") != "1":
         servers = {}
+        connector_tool_policies = {}
         for name, cfg in spec.mcp_servers.items():
             ensure_connector_allowed(name)
             cfg = dict(cfg)
+            connector_tool_policies[name] = cfg.pop("tool_policy", None)
+            cfg.pop("allow_personal_access_token", None)
             transport = (cfg.get("transport") or "stdio").lower()
             cfg["transport"] = transport
             from app.connectors import oauth as connector_oauth
@@ -464,6 +472,7 @@ async def _assemble_tools(spec: EmployeeSpec, checkpointer=None,
                 _guard_tool(
                     t, "mcp", connector_granted=(server_name in spec.connectors))
                 for server_name, t in server_tools
+                if tool_policy_allows(t, connector_tool_policies.get(server_name))
             ]
         except Exception as e:
             # MCP 连接器失败不应拖垮服务：先降级，仅保留本地工具。

@@ -2,6 +2,11 @@
 import os
 
 from app import auth, catalog
+from app.catalog.desktop_auth import (
+    code_verifier_challenge,
+    consume_desktop_auth_code,
+    issue_desktop_auth_code,
+)
 
 
 def test_password_hash_and_verify():
@@ -52,3 +57,17 @@ def test_list_users():
     catalog.create_user("u2", auth.hash_password("p"), user_id="u_l2")
     names = [u["username"] for u in catalog.list_users()]
     assert "u1" in names and "u2" in names
+
+
+def test_desktop_auth_code_is_pkce_bound_and_single_use():
+    verifier = "a" * 43
+    code = issue_desktop_auth_code("desktop-user", code_verifier_challenge(verifier))
+    assert consume_desktop_auth_code(code, verifier) == "desktop-user"
+    assert consume_desktop_auth_code(code, verifier) is None
+
+
+def test_desktop_auth_code_wrong_verifier_burns_grant():
+    verifier = "a" * 43
+    code = issue_desktop_auth_code("desktop-user", code_verifier_challenge(verifier))
+    assert consume_desktop_auth_code(code, "b" * 43) is None
+    assert consume_desktop_auth_code(code, verifier) is None

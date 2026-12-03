@@ -13,11 +13,11 @@ UniEmployee 是一套面向企业的**数字员工构建与运行平台**：把�
 
 ## 核心亮点
 
-- 🧑‍💼 **数字员工构建与管理**：人设、模型、技能、工具、知识库、SOP、连接器全部页面化配置，运行时以 catalog 目录库为准；内置 8 个示例员工，支持员工分配、软删除与恢复。注意：`backend/employees/*.yaml` 是种子源，已有 catalog 库不会因修改 YAML 自动全量重播种。
+- 🧑‍💼 **数字员工构建与管理**：人设、模型、技能、工具、知识库、SOP、连接器全部页面化配置，运行时以 catalog 目录库为准；包含 6 个核心岗位员工和 2 个专项分析员工，共 8 个示例，支持员工分配、软删除与恢复。注意：`backend/employees/*.yaml` 是种子源，已有 catalog 库不会因修改 YAML 自动全量重播种。
 - 🧩 **流程型技能与 SOP**：技能以 `SKILL.md` 规程沉淀（含触发条件与执行步骤），播种进 Store 供模型按需查阅，不凭记忆跳过；关键业务流程可用 StateGraph 状态机固化（含人工审批节点），保证多步流程准确执行。
 - 📊 **数据分析与报告工作台**：小数（`xiaoshu`）拥有独立的 `/app/analyst` 工作台，支持数据库、附件表格、知识库和连接器数据源；SQL 查询采用 AST 级只读校验、表白名单、行数上限和服务端超时。分析报告与市场简报可通过 `REPORT_HTML_START/END` 通道渲染为可下载、可新窗口打开的 HTML 看板。
 - 📚 **企业知识与业务本体**：已接入 FAQ、产品 Wiki、RAGFlow 多源知识与结构化企业本体；本体支持实体/关系管理、多跳路径、客户 360、故障影响分析以及经授权的对话写回，并保留来源和审计信息。
-- 🔌 **连接器与工具生态**：通过 MCP 标准接入 CRM、新闻和 Playwright 浏览器自动化等外部系统（stdio 与 npx 两种形态），内置工单、搜索、知识库、文档生成、数据分析、本体查询等原子工具。
+- 🔌 **连接器与工具生态**：通过 MCP 标准接入 CRM、新闻、Playwright 浏览器自动化和远程 OAuth 服务；另提供独立的 `/mcp/agent` 入站网关供已授权的第三方客户端调用。内置工单、搜索、知识库、文档生成、数据分析、本体查询等原子工具。
 - 🧠 **跨会话长期记忆**：按 `(user_id, employee_id)` 隔离，落盘 Store 数据库，重启不丢；数字员工记住客户偏好并持续迭代。
 - 📏 **超长对话自动压缩**：基于 deepagents 内置 `SummarizationMiddleware`，对话到达阈值（有模型上下文画像按 **85% 窗口比例**触发，否则按 **17 万 token**）时自动把旧消息折叠为摘要，完整历史落盘 `/conversation_history/{thread_id}.md` 可随时回读；消息一多先对旧工具参数瘦身、模型报超预算时自动压缩重试，长对话不爆上下文、不中断。
 - 👀 **全链路可观测**：每次对话 / 审批恢复 = 一条 run，记录 LLM 与工具调用的输入输出、耗时、token 消耗，可回放定位。
@@ -25,6 +25,7 @@ UniEmployee 是一套面向企业的**数字员工构建与运行平台**：把�
 - ⏱️ **自动任务**：支持 cron 定时和 webhook 事件触发，执行链路复用对话运行时的记忆、护栏、Trace 和审批能力，结果可回到会话继续追问或经审批后发布。
 - 🧰 **多执行后端**：按员工选择 `state`、`local_shell`、`standard` 或 `sandbox` 后端；`net-ops` 可按会话路由到 OpenSandbox 容器，未启用沙箱时按当前配置回退本地后端。
 - 📱 **Web 聊天 + IM 扩展架构**：当前支持平台内 Web 聊天和平台内 IM 频道框架；微信 / 企业微信 / 飞书 / 钉钉等外部渠道仍在规划中。
+- 🖥️ **桌面工作区**：`desktop-workspace/` 提供本机工作区、任务会话、文件、模型、技能与本地权限管理。用户可登录 UniEmployee，将 Web 端分配并由本人授权的个人 MCP 连接器同步给本机 Agent；服务商凭据留在后端，桌面只通过受鉴权的 MCP 桥接调用。
 
 ## 功能演示
 
@@ -59,6 +60,10 @@ https://github.com/user-attachments/assets/73de95eb-4b26-4ddb-9145-6e1e3c3ad2c2
 | 新增一个数字员工 | [docs/guide/add-employee.md](docs/guide/add-employee.md) |
 | 编写技能规程（SKILL.md） | [docs/guide/skill-authoring.md](docs/guide/skill-authoring.md) |
 | 开发自定义工具 | [docs/guide/custom-tools.md](docs/guide/custom-tools.md) |
+| 桌面工作区及 Web 连接器协作 | [docs/guide/desktop-app-capability-guide.md](docs/guide/desktop-app-capability-guide.md) |
+| 个人 OAuth 连接器与权限边界 | [docs/guide/connector-module-logic.md](docs/guide/connector-module-logic.md) |
+| 把 UniEmployee 开放给第三方 MCP 客户端 | [docs/guide/mcp-gateway.md](docs/guide/mcp-gateway.md) |
+| 配置远程 OAuth MCP 连接器 | [docs/guide/oauth-mcp-connectors.md](docs/guide/oauth-mcp-connectors.md) |
 | 小网安全实操与记录导出 | [docs/guide/netops-security-practical.md](docs/guide/netops-security-practical.md) |
 | 参与贡献 / 发布流程 | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | 平台原理深度解读（8 篇系列） | [docs/articles](docs/articles/README.md) |
@@ -72,6 +77,7 @@ https://github.com/user-attachments/assets/73de95eb-4b26-4ddb-9145-6e1e3c3ad2c2
 - macOS / Linux / Windows，Python **3.12+**
 - Docker（起 PostgreSQL 数据库；已有 PG 实例可不装，见「数据存储」）
 - Node.js **18+**（前端开发模式需要）
+- 桌面端开发需 Node.js **≥24.22.1 且 <25** 与 pnpm 11，详见[桌面 App 功能导览](docs/guide/desktop-app-capability-guide.md)
 - 任意 OpenAI Chat Completions 兼容的模型接口与 API Key（如 DeepSeek、OpenAI）
 - 应用本身不需要 GPU，硬件要求取决于你选择的模型服务
 
@@ -215,7 +221,8 @@ UniEmployee/
 │   │   ├── scheduler.py      # 自动任务调度循环
 │   │   ├── sandbox_mgr.py    # OpenSandbox 会话级沙箱管理
 │   │   ├── workflows/        # StateGraph 状态机工作流
-│   │   ├── connectors/       # MCP 连接器（CRM stdio、RAGFlow）
+│   │   ├── connectors/       # MCP 客户端连接器（stdio、远程 HTTP OAuth）
+│   │   ├── mcp_gateway/      # 面向 Claude Code / Cursor 等客户端的入站 MCP 服务
 │   │   ├── approvals.py      # HITL 审批单（持久化 + 超时拒绝）
 │   │   ├── traces.py         # 执行追踪（traces 库）
 │   │   ├── auth.py           # bcrypt + JWT 鉴权
@@ -223,6 +230,7 @@ UniEmployee/
 │   ├── employees/*.yaml      # 员工种子定义（首次空库启动写入 catalog 库）
 │   └── skills/               # 内置技能（SKILL.md + frontmatter）
 ├── frontend/                 # Vue 3 + Vite + Naive UI + Pinia 管理后台
+├── desktop-workspace/        # Electron + React 本机 Agent 工作区与 UniEmployee MCP 桥接
 ├── tests/                    # pytest（夹具强制 sqlite 临时库，不碰真实数据）
 ├── docs/                     # 技术文档：guide/（实操手册）+ articles/（原理解读系列）
 ├── scripts/init_postgres.sql # 建库 SQL（docker 首次启动自动执行）
@@ -257,7 +265,7 @@ UniEmployee/
 | `JWT_EXPIRE_HOURS` | `24` | token 有效期（小时） |
 | `LOG_LEVEL` / `LOG_FILE` | `INFO` / 空 | 日志级别 / 文件路径 |
 | `DB_BACKEND` / `POSTGRES_*` | `postgres` | 数据库后端与连接参数（host/port/user/password/db 前缀） |
-| `APP_VERSION` | `0.25.0` | 打印在 /health 与日志；可用环境变量覆盖 |
+| `APP_VERSION` | `1.0.0` | 打印在 /health 与日志；可用环境变量覆盖 |
 | `PRODUCT_WIKI_DIR` | `product-wiki/` | 销售技能的产品知识库 markdown 目录 |
 | `RAGFLOW_BASE_URL` / `RAGFLOW_API_KEY` / `RAGFLOW_DATASET_IDS` | — | RAGFlow 知识库接入（可选） |
 | `SANDBOX_ENABLED` / `SANDBOX_DOMAIN` / `SANDBOX_IMAGE` | 未启用 / `localhost:8090` / `uniemployee/sandbox:py312-data` | OpenSandbox 开关、服务地址和沙箱镜像 |
@@ -295,7 +303,7 @@ PostgreSQL 集成套件只允许在一次性本机/CI 实例中运行，数据�
 
 ## 渠道接入
 
-当前支持平台内 **Web 聊天**，覆盖对话 / 历史 / 执行过程全链路。
+当前支持平台内 **Web 聊天**，覆盖对话 / 历史 / 执行过程全链路；桌面 App 面向本机项目与文件任务，使用独立的 OpenCode 引擎与本地权限模型。两端可通过 UniEmployee 登录与个人 MCP 连接器协作，但员工运行时、员工绑定和个人连接器授权是不同的能力边界。
 
 平台底层已实现 IM 频道扩展架构：每个频道可配置 provider 并挂载多个数字员工，
 平台内 IM 页面复用 SSE 对话链路。微信 / 企业微信 / 飞书 / 钉钉等外部渠道的

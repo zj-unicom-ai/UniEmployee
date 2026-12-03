@@ -27,6 +27,7 @@ def create_user(username: str, password_hash: str, role: str = "user",
         "SELECT id FROM users WHERE username=? AND deleted_at IS NOT NULL",
         (username,)).fetchone()
     if old:
+        con.execute("DELETE FROM desktop_sessions WHERE user_id=?", (old["id"],))
         con.execute(
             "UPDATE users SET password_hash=?, role=?, status='active', tenant_id=?, "
             "org_id=?, auth_provider=?, is_emergency_admin=?, deleted_at=NULL WHERE username=?",
@@ -216,6 +217,8 @@ def update_user(user_id: str, role: str | None = None, status: str | None = None
     if set_org:
         cur.execute("UPDATE users SET org_id=? WHERE id=?", (org_id, user_id))
     ok = cur.rowcount > 0
+    if status is not None and status != "active":
+        cur.execute("DELETE FROM desktop_sessions WHERE user_id=?", (user_id,))
     con.commit()
     con.close()
     return ok
@@ -227,6 +230,7 @@ def set_password(user_id: str, password_hash: str) -> bool:
     cur.execute("UPDATE users SET password_hash=?, must_change_password=0 WHERE id=?",
                 (password_hash, user_id))
     ok = cur.rowcount > 0
+    cur.execute("DELETE FROM desktop_sessions WHERE user_id=?", (user_id,))
     con.commit()
     con.close()
     return ok
@@ -238,6 +242,8 @@ def set_must_change_password(user_id: str, flag: bool = True) -> bool:
     cur.execute("UPDATE users SET must_change_password=? WHERE id=?",
                 (1 if flag else 0, user_id))
     ok = cur.rowcount > 0
+    if flag:
+        cur.execute("DELETE FROM desktop_sessions WHERE user_id=?", (user_id,))
     con.commit()
     con.close()
     return ok

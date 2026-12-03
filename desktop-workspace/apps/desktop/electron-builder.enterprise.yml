@@ -1,0 +1,12 @@
+extends: ./electron-builder.base.yml
+appId: com.uniemployee.desktop
+productName: UniEmployee Enterprise
+extraMetadata:
+  openworkDistribution: enterprise
+protocols:
+  - name: UniEmployee Enterprise
+    schemes:
+      - uniemployee
+linux:
+  executableName: openwork-enterprise
+artifactName: openwork-enterprise-${os}-${arch}-${version}.${ext}

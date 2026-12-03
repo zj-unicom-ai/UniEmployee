@@ -1,5 +1,7 @@
 .venv/
 .env
+.env.voice
+.env.backup-*
 .workbuddy/
 checkpoints.db*
 store.db*
@@ -11,6 +13,7 @@ __pycache__/
 .DS_Store
 skills-custom/
 backend/tmp/
+backend/*.egg-info/
 logs/
 backups/
 *.log
@@ -25,6 +28,7 @@ frontend/dist/
 .zcode/
 .docxlib/
 .trae/
+backend/uv.lock
 
 # 本机技能软链接（指向开发者本地 ~/.agents/skills，他人环境不存在）
 backend/skills/docx-reference

@@ -52,6 +52,10 @@ def tmp_db(tmp_path, monkeypatch):
     if _PG_INTEGRATION:
         yield
         return
+    # backend/app/paths.py loads .env at import time. Keep local developer
+    # sandbox settings from turning ordinary unit tests into service calls;
+    # tests that exercise the sandbox opt in explicitly with monkeypatch.
+    monkeypatch.setenv("SANDBOX_ENABLED", "0")
     monkeypatch.setattr(catalog.db, "DB", tmp_path / "catalog.db")
     monkeypatch.setattr(conversations, "DB", tmp_path / "conversations.db")
     monkeypatch.setattr(approvals, "DB", tmp_path / "approvals.db")

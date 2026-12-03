@@ -48,8 +48,8 @@ CONNECTOR_OAUTH_ENCRYPTION_KEY=  # Fernet key，生成命令见 .env.example
 
 ## 用户授权
 
-把连接器指派给员工后，用户在 **我的连接器** 页面发起授权。一个账号对同一连接器保存一份授权，可被该账号已分配且绑定该连接器的员工复用。用户可在同一页面重新授权或移除 UniEmployee 本地保存的凭据。移除本地凭据不会调用 OAuth 服务商的撤销接口；如需撤销服务商侧授权，需在服务商处操作。
+管理员在资源中心将连接器分配给同租户成员后，成员可在 **我的连接器** 页面发起个人授权。个人分配和员工工具绑定是两份独立权限：授权后桌面端可按个人分配使用连接器；Web 数字员工仍需管理员单独把连接器绑定给该员工。用户可在个人连接器页重新授权或移除 UniEmployee 本地保存的凭据。移除本地凭据不会调用 OAuth 服务商的撤销接口；如需撤销服务商侧授权，需在服务商处操作。
 
-OAuth state 在数据库中仅保存哈希，PKCE verifier 和动态客户端 secret 加密后保存；state 10 分钟后失效且只能使用一次。用户 token 以 Fernet 加密并按 tenant、user 和 connector 隔离。MCP HTTP 请求时按需刷新 token；断开或重新授权会使该用户的对应员工运行缓存失效。
+OAuth state 在数据库中仅保存哈希，PKCE verifier 和动态客户端 secret 加密后保存；state 10 分钟后失效且只能使用一次。用户 token 以 Fernet 加密并按 tenant、user 和 connector 隔离。MCP HTTP 请求时按需刷新 token；刷新中状态会显示为待续期，刷新失败后要求用户重新授权。员工绑定变化只影响 Web 员工运行时，个人分配变化会立即影响桌面端列表和调用权限。
 
 OAuth 连接器目前仅支持 HTTPS 的远程 MCP HTTP、Streamable HTTP 或 SSE transport；stdio 连接器继续使用现有配置方式。

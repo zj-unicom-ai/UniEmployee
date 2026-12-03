@@ -25,6 +25,47 @@ def _skill_desc(skill_dir: Path) -> str:
 
 # 内置连接器种子（crm 为 python stdio；newsnow 为 node/npx stdio，BASE_URL 指向本地 newsnow 容器）
 CONNECTOR_SEEDS = [
+    ("github", "GitHub MCP", "GitHub 官方远程 MCP：仓库、Issue、PR 和 CI 查询（默认只读）",
+     {"transport": "http", "url": "https://api.githubcopilot.com/mcp/",
+      "auth_type": "oauth2", "oauth_issuer": "https://github.com/login/oauth",
+      "oauth_resource": "https://api.githubcopilot.com/mcp/",
+      "oauth_scopes": "repo read:org read:user",
+      "oauth_client_required": True,
+      "allow_personal_access_token": True,
+      "tool_policy": {"mode": "read_only"}}),
+    ("notion", "Notion MCP", "Notion 官方远程 MCP：访问当前账号授权的页面、数据库和工作区内容",
+     {"transport": "http", "url": "https://mcp.notion.com/mcp",
+      "auth_type": "oauth2", "oauth_resource": "https://mcp.notion.com/mcp"}),
+    # OpenWork connector catalog 中可直接按远程 MCP 接入的 OAuth 服务。
+    # Google Workspace / Microsoft 365 使用原生 provider adapter，不是 MCP preset，
+    # UniEmployee 当前尚未实现对应 API adapter，因此不以 MCP 连接器名义播种。
+    ("linear", "Linear MCP", "Linear 官方远程 MCP：读取项目、Issue 和迭代信息",
+     {"transport": "http", "url": "https://mcp.linear.app/mcp",
+      "auth_type": "oauth2", "oauth_resource": "https://mcp.linear.app/mcp",
+      "tool_policy": {"mode": "read_only"}}),
+    ("stripe", "Stripe MCP", "Stripe 官方远程 MCP：查看支付、发票和订阅信息",
+     {"transport": "http", "url": "https://mcp.stripe.com",
+      "auth_type": "oauth2", "oauth_resource": "https://mcp.stripe.com",
+      "tool_policy": {"mode": "read_only"}}),
+    ("sentry", "Sentry MCP", "Sentry 官方远程 MCP：查看发布记录与生产错误",
+     {"transport": "http", "url": "https://mcp.sentry.dev/mcp",
+      "auth_type": "oauth2", "oauth_resource": "https://mcp.sentry.dev/mcp",
+      "tool_policy": {"mode": "read_only"}}),
+    ("granola", "Granola MCP", "Granola 官方远程 MCP：搜索会议笔记和转录",
+     {"transport": "http", "url": "https://mcp.granola.ai/mcp",
+      "auth_type": "oauth2", "oauth_resource": "https://mcp.granola.ai/mcp",
+      "tool_policy": {"mode": "read_only"}}),
+    ("polar", "Polar MCP", "Polar 官方远程 MCP：查看产品、订阅、订单和账单",
+     {"transport": "http", "url": "https://mcp.polar.sh/mcp/polar-mcp",
+      "auth_type": "oauth2", "oauth_resource": "https://mcp.polar.sh/mcp/polar-mcp",
+      "tool_policy": {"mode": "read_only"}}),
+    ("slack", "Slack MCP", "Slack 官方远程 MCP：搜索频道、私信和消息",
+     {"transport": "http", "url": "https://mcp.slack.com/mcp",
+      "auth_type": "oauth2", "oauth_issuer": "https://mcp.slack.com",
+      "oauth_resource": "https://mcp.slack.com/mcp",
+      "oauth_scopes": "search:read.public search:read.private search:read.im search:read.mpim search:read.files channels:history groups:history im:history mpim:history users:read",
+      "oauth_client_required": True,
+      "tool_policy": {"mode": "read_only"}}),
     ("crm", "CRM 连接器", "订单查询 MCP（stdio）",
      {"transport": "stdio", "command": "${PYTHON_BIN}",
       "args": ["app/connectors/crm_server.py"]}),
@@ -52,7 +93,9 @@ CONNECTOR_SEEDS = [
 
 # 内置连接器指派给员工（与 seeds dict 的 cons 保持一致，用于独立回填）
 CONNECTOR_ASSIGN = {"crm": ["xiaoxiao", "hrbp"], "newsnow": ["xiaoshu", "market-intel"],
-                    "playwright": ["net-ops", "market-intel"]}
+                    "playwright": ["net-ops", "market-intel"],
+                    "github": ["biz-analyzer"],
+                    "notion": ["biz-analyzer"]}
 
 # 内置员工默认启用的本体查询工具（业务事实问答依赖，资源中心可见可开关）
 ONTOLOGY_TOOLS = (
@@ -199,7 +242,7 @@ EMPLOYEE_SEEDS = {
     "xiaoxiao": dict(
         skills=["enterprise-sales", "customer-360", "renewal-scan"],
         tools=(_tools_with_ontology(
-            ["kb_search", "bocha_search", "create_ticket"], write=True)
+            ["kb_search", "bocha_search", "create_ticket", "generate_solution_doc"], write=True)
             + [ONTOLOGY_CUSTOMER_360_TOOL]),
         kbs=[]),
     "hrbp": dict(

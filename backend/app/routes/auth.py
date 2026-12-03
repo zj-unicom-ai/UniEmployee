@@ -3,16 +3,22 @@
 import os
 import time
 import secrets
+import re
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse, Response
 
 from app import audit, auth, catalog
-from app.models import LoginIn, ChangePwdIn
+from app.catalog.desktop_auth import (
+    consume_desktop_auth_code, find_desktop_session, issue_desktop_auth_code,
+    issue_desktop_session, revoke_desktop_session,
+)
+from app.models import LoginIn, ChangePwdIn, DesktopRefreshIn
 
 router = APIRouter(prefix="/api/auth")
 _OIDC_TXN_COOKIE = "ue_oidc_txn"
+_DESKTOP_AUTH_REDIRECT = "uniemployee://auth/callback"
 
 # 登录限流：内存滑动窗口，按 (client_ip, username) 记失败次数。
 _LOGIN_FAILS: dict = {}
@@ -31,8 +37,31 @@ def _login_record_fail(key: str):
     _LOGIN_FAILS.setdefault(key, []).append(time.time())
 
 
+def _desktop_tokens(user: dict, method: str) -> dict:
+    expires_at = int(time.time()) + 30 * 86400
+    refresh = issue_desktop_session(user, method, expires_at)
+    if not refresh:
+        raise HTTPException(401, "账号状态已变更，请重新登录")
+    return {"token": auth.create_token(user, expires_by=expires_at), "refresh_token": refresh}
+
+
+@router.post("/desktop/refresh")
+async def desktop_refresh(body: DesktopRefreshIn):
+    user = find_desktop_session(body.refresh_token)
+    if (not user or (user["login_method"] == "password" and not auth.local_login_allowed(user))
+            or (user["login_method"] == "sso" and not auth.oidc_enabled())):
+        raise HTTPException(401, "桌面登录已失效，请重新登录")
+    return {"token": auth.create_token(user, expires_by=user["expires_at"])}
+
+
+@router.post("/desktop/logout", status_code=204)
+async def desktop_logout(body: DesktopRefreshIn):
+    revoke_desktop_session(body.refresh_token)
+    return Response(status_code=204)
+
+
 @router.post("/login")
-async def login(body: LoginIn, request: Request):
+async def login(body: LoginIn, request: Request, desktop: bool = False):
     ip = request.client.host if request.client else "?"
     key = f"{ip}|{body.username}"
     if _login_throttled(key):
@@ -57,10 +86,11 @@ async def login(body: LoginIn, request: Request):
                   after={"reason": "SSO 已启用，仅紧急管理员可使用本地密码"})
         raise HTTPException(403, "企业单点登录已启用，请使用企业登录")
     _LOGIN_FAILS.pop(key, None)
-    token = auth.create_token(u)
+    tokens = (_desktop_tokens(u, "password") if desktop and not u.get("must_change_password")
+              else {"token": auth.create_token(u)})
     audit.log("login", "auth", u["id"],
               admin={"id": u["id"], "username": u["username"]}, request=request)
-    return {"token": token,
+    return {**tokens,
             "must_change_password": bool(u.get("must_change_password")),
             "user": {"id": u["id"], "username": u["username"],
                      "role": u["role"], "tenant_id": u.get("tenant_id", "default")}}
@@ -68,6 +98,47 @@ async def login(body: LoginIn, request: Request):
 
 def _safe_next(value: str) -> str:
     return value if value.startswith("/") and not value.startswith("//") else "/app/home"
+
+
+@router.get("/sso/desktop/login")
+async def desktop_sso_login(state: str, nonce: str, code_challenge: str):
+    """Start browser-based desktop OIDC; the platform callback hands back a PKCE code."""
+    if not auth.oidc_enabled():
+        raise HTTPException(404, "企业单点登录尚未配置")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", state):
+        raise HTTPException(400, "桌面登录 state 格式无效")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", nonce):
+        raise HTTPException(400, "桌面登录 nonce 格式无效")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", code_challenge):
+        raise HTTPException(400, "桌面登录 PKCE challenge 格式无效")
+    txn = auth.oidc_transaction(state, nonce, "desktop", code_challenge)
+    response = RedirectResponse(await auth.oidc_authorization_url(state, nonce), status_code=302)
+    response.set_cookie(_OIDC_TXN_COOKIE, txn, httponly=True, secure=auth._cookie_secure(),
+                        samesite="lax", path="/api/auth/sso", max_age=600)
+    return response
+
+
+@router.post("/sso/desktop/exchange")
+async def desktop_sso_exchange(body: dict, request: Request, desktop: bool = False):
+    """Exchange a browser handoff grant for a UniEmployee API bearer token."""
+    code = body.get("code", "")
+    verifier = body.get("code_verifier", "")
+    if not isinstance(code, str) or not 32 <= len(code) <= 128:
+        raise HTTPException(400, "桌面授权码格式无效")
+    if not isinstance(verifier, str) or not re.fullmatch(r"[A-Za-z0-9._~-]{43,128}", verifier):
+        raise HTTPException(400, "桌面登录 PKCE verifier 格式无效")
+    user_id = consume_desktop_auth_code(code, verifier)
+    if not user_id:
+        raise HTTPException(401, "桌面授权码无效、已使用或已过期")
+    user = catalog.get_user(user_id)
+    if not user or user.get("status") != "active":
+        raise HTTPException(401, "用户不存在或已禁用")
+    audit.log("desktop_sso_login", "auth", user["id"],
+              admin={"id": user["id"], "username": user["username"]}, request=request)
+    tokens = _desktop_tokens(user, "sso") if desktop else {"token": auth.create_token(user)}
+    return {**tokens,
+            "user": {"id": user["id"], "username": user["username"],
+                     "role": user["role"], "tenant_id": user.get("tenant_id", "default")}}
 
 
 @router.get("/sso/config")
@@ -107,6 +178,18 @@ async def sso_callback(code: str, state: str, request: Request,
         tenant_id=auth.enterprise_tenant_id(), org_id=org_id, role=role)
     if user.get("status") != "active":
         raise HTTPException(403, "账号已禁用")
+    if txn.get("desktop") is True:
+        grant = issue_desktop_auth_code(user["id"], txn["code_challenge"])
+        response = RedirectResponse(
+            _DESKTOP_AUTH_REDIRECT + "?" + urlencode({"code": grant, "state": state}),
+            status_code=302,
+        )
+        response.delete_cookie(_OIDC_TXN_COOKIE, path="/api/auth/sso")
+        audit.log("desktop_sso_login", "auth", user["id"],
+                  admin={"id": user["id"], "username": user["username"]}, request=request,
+                  after={"provider": os.environ.get("OIDC_PROVIDER", "enterprise-oidc"),
+                         "stage": "oidc_callback"})
+        return response
     audit.log("sso_login", "auth", user["id"],
               admin={"id": user["id"], "username": user["username"]}, request=request,
               after={"provider": os.environ.get("OIDC_PROVIDER", "enterprise-oidc")})

@@ -292,6 +292,7 @@ def delete_connector(conn_id: str) -> list[str]:
     cur.execute("UPDATE connectors SET deleted_at=? WHERE id=? AND deleted_at IS NULL",
                 (now, conn_id))
     cur.execute("DELETE FROM employee_connectors WHERE connector_id=?", (conn_id,))
+    cur.execute("DELETE FROM user_connector_assignments WHERE connector_id=?", (conn_id,))
     con.commit()
     con.close()
     return affected
@@ -300,3 +301,69 @@ def delete_connector(conn_id: str) -> list[str]:
 def employees_using_connector(connector_id: str) -> list[str]:
     """Return employees that currently have a connector assigned."""
     return _unlink_view("connector", connector_id)
+
+
+def assigned_connector_ids(user_id: str, tenant_id: str) -> list[str]:
+    """List connector IDs explicitly assigned to one user in one tenant."""
+    con = _conn()
+    rows = con.execute(
+        "SELECT connector_id FROM user_connector_assignments "
+        "WHERE user_id=? AND tenant_id=? ORDER BY created_at,connector_id",
+        (user_id, tenant_id),
+    ).fetchall()
+    con.close()
+    return [str(row[0]) for row in rows]
+
+
+def is_connector_assigned_to_user(connector_id: str, user_id: str,
+                                  tenant_id: str) -> bool:
+    con = _conn()
+    row = con.execute(
+        "SELECT 1 FROM user_connector_assignments "
+        "WHERE connector_id=? AND user_id=? AND tenant_id=?",
+        (connector_id, user_id, tenant_id),
+    ).fetchone()
+    con.close()
+    return row is not None
+
+
+def list_connector_user_assignments(connector_id: str,
+                                    tenant_id: str) -> list[dict]:
+    """List non-secret member details for a connector's tenant assignments."""
+    con = _conn()
+    rows = con.execute(
+        "SELECT u.id AS user_id,u.username,u.role,u.status,u.org_id,o.name AS org_name,"
+        "a.granted_by,a.created_at "
+        "FROM user_connector_assignments a JOIN users u ON u.id=a.user_id "
+        "LEFT JOIN orgs o ON o.id=u.org_id AND o.deleted_at IS NULL "
+        "WHERE a.connector_id=? AND a.tenant_id=? AND u.tenant_id=? "
+        "AND u.deleted_at IS NULL ORDER BY u.username,u.id",
+        (connector_id, tenant_id, tenant_id),
+    ).fetchall()
+    con.close()
+    return [dict(row) for row in rows]
+
+
+def replace_connector_user_assignments(connector_id: str, tenant_id: str,
+                                       user_ids: list[str],
+                                       granted_by: str | None = None) -> None:
+    """Replace one connector's member grants atomically within a tenant."""
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    con = _conn()
+    try:
+        con.execute(
+            "DELETE FROM user_connector_assignments WHERE connector_id=? AND tenant_id=?",
+            (connector_id, tenant_id),
+        )
+        for user_id in dict.fromkeys(user_ids):
+            con.execute(
+                "INSERT INTO user_connector_assignments(tenant_id,user_id,connector_id,granted_by,created_at) "
+                "VALUES(?,?,?,?,?)",
+                (tenant_id, user_id, connector_id, granted_by, now),
+            )
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()

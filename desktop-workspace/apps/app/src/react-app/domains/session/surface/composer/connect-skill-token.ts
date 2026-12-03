@@ -1,0 +1,40 @@
+import { t } from "@/i18n";
+
+export type ConnectSkillToken = {
+  slug: string;
+  name: string;
+  marketplace: string;
+  capability: string;
+};
+
+const FIELD_SEPARATOR = "|";
+
+function encodeField(value: string) {
+  return value.replaceAll("%", "%25").replaceAll("|", "%7C").replaceAll("]", "%5D");
+}
+
+function decodeField(value: string) {
+  return value.replaceAll("%5D", "]").replaceAll("%7C", "|").replaceAll("%25", "%");
+}
+
+export function encodeConnectSkillToken(token: ConnectSkillToken) {
+  const fields = [token.slug, token.name, token.marketplace, token.capability].map(encodeField);
+  return `[connect-skill ${fields.join(FIELD_SEPARATOR)}]`;
+}
+
+export function parseConnectSkillToken(segment: string): ConnectSkillToken | null {
+  const match = segment.match(/^\[connect-skill (.+)\]$/);
+  if (!match?.[1]) return null;
+  const fields = match[1].split(FIELD_SEPARATOR).map(decodeField);
+  const [slug, name, marketplace, capability] = fields;
+  if (fields.length !== 4 || !slug || !name || !marketplace || !capability) return null;
+  return { slug, name, marketplace, capability };
+}
+
+export function connectSkillPrompt(token: ConnectSkillToken) {
+  return t("composer.connect_skill_prompt", {
+    name: token.name,
+    marketplace: token.marketplace,
+    capability: token.capability,
+  });
+}
