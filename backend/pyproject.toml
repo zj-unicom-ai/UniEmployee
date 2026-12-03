@@ -25,6 +25,7 @@ dependencies = [
     "langchain-mcp-adapters==0.3.0",
     "langchain-openai==1.4.1",
     "fastmcp==3.4.4",
+    "octop-gateway==1.0.3",
     "httpx==0.28.1",
     "cryptography==45.0.5",
     "tzdata==2025.2",

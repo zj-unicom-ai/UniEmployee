@@ -144,6 +144,8 @@ async def lifespan(app):
         await runtime.warmup_all()
         await recover_conversations()
         await stack.enter_async_context(gateway_mcp_lifespan(app))
+        from app import im_gateway
+        await im_gateway.gateway.start()
         market_research_mcp_app = getattr(
             app.state, "market_research_mcp_http_app", None)
         if market_research_mcp_app is not None:
@@ -157,6 +159,7 @@ async def lifespan(app):
         await market_sources.shutdown()
         await market_intake.shutdown()
         await scheduler.stop()
+        await im_gateway.gateway.stop()
         await agent_runs.shutdown()
         await runtime.shutdown_mcp()
         if dblayer.is_pg():

@@ -24,7 +24,7 @@ Through its five-layer capability model — **Employee → Workflow/SOP → Skil
 - 🔐 **HITL + layered guardrails** — High-risk actions interrupt mid-flow for human approval. Sensitive-word filters, tool allowlists, filesystem/command-tool trimming, SQL read-only checks, and audit logs constrain execution.
 - ⏱️ **Automations** — Cron schedules and webhook events trigger the same runtime used by chat, including memory, guardrails, traces, and approvals.
 - 🧰 **Multiple execution backends** — Employees can use `state`, `local_shell`, `standard`, or `sandbox`; `net-ops` can route each conversation to an OpenSandbox container.
-- 📱 **Web Chat + IM Extension Architecture** — In-platform web chat and IM channel framework are available today; external WeChat / WeCom / Feishu / DingTalk providers remain planned.
+- 📱 **Web Chat + Native Multi-Platform IM** — Connect Feishu, DingTalk, WeCom, WeChat iLink, QQ, Yuanbao, Telegram, Discord, Huawei Xiaoyi, and MQTT through Octop's MIT-licensed adapters. Configure credentials, bind an employee, and probe connection status in the IM Channels page.
 - 🖥️ **Desktop Workbench** — `desktop-workspace/` provides local workspaces, task sessions, files, models, skills, and device permission controls. Users can sign in to UniEmployee and sync personal MCP connectors that were assigned in the web app and authorized by that user. Provider credentials remain server-side; the desktop Agent calls them through an authenticated MCP bridge.
 
 ## Demo
@@ -271,7 +271,7 @@ Slow tests (real network / browser) are marked with `@pytest.mark.slow` and skip
 
 In-platform **web chat** covers the full conversation / history / trace chain. The desktop app is a separate local workbench built on an OpenCode engine and local permission model. Both surfaces can use a user's assigned personal MCP connectors through UniEmployee authentication, while employee runtime bindings and personal connector grants remain separate.
 
-The platform already implements an IM channel extension architecture: each channel can have a configured provider with multiple digital employees attached, and the in-platform IM page reuses the SSE conversation flow. External WeChat / WeCom / Feishu / DingTalk providers are not included in the current release.
+Native IM supports Feishu, DingTalk, WeCom, WeChat iLink, QQ, Yuanbao, Telegram, Discord, Huawei Xiaoyi, and MQTT. Configure bot credentials and bind an employee in the IM Channels page; messages then use UniEmployee sessions, memory, guardrails, and traces. The generic Webhook endpoint remains compatible. Credentials are encrypted at rest with `CONNECTOR_OAUTH_ENCRYPTION_KEY`; see the [native IM guide](docs/guide/im-multi-platform.md).
 
 ## FAQ
 

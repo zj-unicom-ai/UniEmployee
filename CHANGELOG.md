@@ -11,10 +11,16 @@
 - 恢复并登记客户解决方案文档工具，移除文档模板中未经业务核实的 SLA、价格和联系方式。
 - 更新业务说明：示例员工分为 6 个核心岗位与 2 个专项分析员工；明确 Web 员工运行时、桌面本机 Agent、个人连接器授权和第三方 MCP 网关的边界。
 
+### 原生多平台 IM
+
+- 支持飞书、钉钉、企业微信、微信 iLink、QQ、腾讯元宝、Telegram、Discord、华为小艺和 MQTT 原生通道；IM 消息进入 UniEmployee 会话、记忆、护栏与 Trace 链路。
+- IM 频道支持凭据配置、员工绑定与连接探测；旧 Webhook provider 记录继续兼容。
+- 原生 IM 通道凭据与 OAuth 凭据共用稳定的 `CONNECTOR_OAUTH_ENCRYPTION_KEY` 加密。
+
 ### 升级说明
 
 - 应用启动时会自动创建或补齐连接器分配、个人 OAuth 会话、桌面登录会话及 MCP 网关 token 所需表结构；无需清库。已有员工连接器绑定不会自动转换为个人分配，管理员需在 Web 资源中心为成员明确授予桌面连接器访问。
-- 启用个人 OAuth 连接器前，配置长期稳定的 `CONNECTOR_OAUTH_ENCRYPTION_KEY` 与服务商登记一致的 `CONNECTOR_OAUTH_REDIRECT_URI`。GitHub、Slack 等需要 OAuth App 的预设还需由管理员提供自己的 OAuth App 配置。
+- 启用个人 OAuth 连接器或原生 IM 通道前，配置长期稳定的 `CONNECTOR_OAUTH_ENCRYPTION_KEY`；连接器 OAuth 还需设置服务商登记一致的 `CONNECTOR_OAUTH_REDIRECT_URI`。GitHub、Slack 等需要 OAuth App 的预设还需由管理员提供自己的 OAuth App 配置。
 - 反向代理部署 MCP 网关时设置可信的 `MCP_GATEWAY_PUBLIC_URL`；网关访问凭据需在管理界面单独签发，不与登录 JWT 混用。
 - UniEmployee Web/API 版本标记升级为 `1.0.0`。桌面工作区包版本继续由其 Electron 发布脚本从桌面 release tag 注入。
 
@@ -22,7 +28,20 @@
 
 - 后端全量 pytest 通过；前端 Vite 生产构建通过。
 - 桌面 `pnpm check`、React 工作区生产构建和 6 项连接器桥接测试通过；本机未安装 Helm，`pnpm check` 按项目脚本跳过 Helm 才会运行的 feature-sync 项。
-- 未配置真实服务商 OAuth App 凭据；真实外部授权流程未在本机执行。完整 Electron 安装包未构建；本机无 Docker，依赖 Docker 的桌面浏览器环境未运行。
+- 未配置真实服务商 OAuth App 凭据；真实外部授权流程未在本机执行。原生 IM 未连接真实平台机器人凭据；完整 Electron 安装包未构建；本机无 Docker，依赖 Docker 的桌面浏览器环境未运行。
+
+## 0.26.0 (2026-11-21)
+
+### 新增：原生 IM 多平台接入
+
+- 复用 Octop MIT 许可 `octop-gateway` 协议适配器，新增飞书、钉钉、企业微信、微信 iLink、QQ、腾讯元宝、Telegram、Discord、华为小艺和 MQTT 原生通道；接入方式可显式选原生或 Webhook。
+- IM 频道页面新增平台凭据配置、员工绑定、连接状态和连接探测；消息桥接到 UniEmployee 会话，并支持收发附件。
+- 原生平台凭据在 conversations 数据库中使用 Fernet 加密保存；升级前已有的非原生 provider 记录继续按 Webhook 接入。
+
+### 升级说明
+
+- 新增配置通道前设置稳定的 `CONNECTOR_OAUTH_ENCRYPTION_KEY`；变更该密钥前需迁移已保存的 OAuth 和 IM 加密数据。
+- 安装新增的 `octop-gateway==1.0.3` 依赖并重启服务。平台机器人仍需在各自开发者后台开通相应消息权限。
 
 ## 0.25.0 (2026-11-21)
 
