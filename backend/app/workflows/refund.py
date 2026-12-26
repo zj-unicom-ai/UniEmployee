@@ -146,7 +146,7 @@ def get_refund_graph(checkpointer) :
     return _graph_cache[key]
 
 
-def make_start_refund(checkpointer):
+def make_start_refund(checkpointer, *, gateway=False):
     """工厂：返回 start_refund 工具，把退款流程跑在派生的内层 thread 上。
 
     Point2 内化审批：工具首次调用跑 refund StateGraph（validate_order → calc_refund
@@ -168,6 +168,11 @@ def make_start_refund(checkpointer):
         # 确定性派生 thread id：避免 abs(hash()) 受 PYTHONHASHSEED 影响，
         # 保证进程重启/多实例下审批恢复仍能定位到同一次运行
         inner = f"refund:{order_id}:{hashlib.sha1(reason.encode()).hexdigest()[:12]}"
+        if gateway:
+            # 不同 MCP 客户端即使提交相同订单与理由，也不能共享审批检查点。
+            from langgraph.config import get_config
+            thread_id = get_config()["configurable"]["thread_id"]
+            inner = f"{inner}:{thread_id}"
         await graph.ainvoke(
             {"order_id": order_id, "reason": reason, "inner_thread": inner},
             config={"configurable": {"thread_id": inner}},

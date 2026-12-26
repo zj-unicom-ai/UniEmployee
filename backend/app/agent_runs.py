@@ -41,6 +41,10 @@ CREATE TABLE IF NOT EXISTS active_agent_runs (
     conv_id TEXT PRIMARY KEY,
     run_id TEXT NOT NULL UNIQUE
 );
+CREATE TABLE IF NOT EXISTS agent_run_resumes (
+    approval_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL UNIQUE
+);
 CREATE TABLE IF NOT EXISTS agent_run_events (
     run_id TEXT NOT NULL,
     seq INTEGER NOT NULL,
@@ -226,6 +230,11 @@ async def _worker(run_id: str, input_, *, user_id: str, role: str,
         run = get(run_id)
         if not run:
             raise RuntimeError("运行记录不存在")
+        if run["conv_id"].startswith("c_mcp_"):
+            from app.employee_gateway.policy import execution_context
+            context = execution_context(run["conv_id"], user_id, tenant_id, run["employee_id"])
+            role = context.role
+            auth_context = context.as_runtime_config()
         if refund_thread:
             from app import runtime
             from langgraph.types import Command
@@ -277,11 +286,39 @@ async def _worker(run_id: str, input_, *, user_id: str, role: str,
             _tasks.pop(run_id, None)
 
 
+def resumed_run(approval_id: str) -> str | None:
+    with _conn() as con:
+        row = con.execute("SELECT run_id FROM agent_run_resumes WHERE approval_id=?",
+                          (approval_id,)).fetchone()
+    return row[0] if row else None
+
+
+def link_resume(approval_id: str, run_id: str) -> None:
+    with _conn() as con:
+        con.execute("INSERT INTO agent_run_resumes(approval_id,run_id) VALUES(?,?)",
+                    (approval_id, run_id))
+
+
+async def wait_for_run(run_id: str, timeout: int) -> None:
+    task = _tasks.get(run_id)
+    if task is not None:
+        # wait 超时或调用方断开均不取消后台任务。
+        await asyncio.wait({task}, timeout=timeout)
+
+
 def launch(run_id: str, input_, **kwargs) -> None:
     if run_id in _tasks:
         raise RuntimeError("运行已启动")
-    _tasks[run_id] = asyncio.create_task(_worker(run_id, input_, **kwargs),
-                                         name=f"agent-run-{run_id}")
+
+    def cleanup_unstarted(task):
+        # create_task 后、首次调度前取消，协程的 finally 不会运行。
+        if task.cancelled() and _tasks.get(run_id) is task:
+            _tasks.pop(run_id, None)
+            finish(run_id, "cancelled", "运行启动前已取消")
+
+    task = asyncio.create_task(_worker(run_id, input_, **kwargs), name=f"agent-run-{run_id}")
+    _tasks[run_id] = task
+    task.add_done_callback(cleanup_unstarted)
 
 
 def cancel(run_id: str) -> bool:

@@ -53,7 +53,7 @@ GitHub 和 Slack 预设还要求管理员注册自己的 OAuth App 并配置对�
 
 ## MCP 服务端网关
 
-第三方 MCP 客户端访问 `/mcp/agent` 使用独立网关 token，与 Web/桌面的 JWT 会话分开签发和撤销。反向代理部署应配置 `MCP_GATEWAY_PUBLIC_URL` 为外部可访问的 HTTPS 根地址；token 和能力白名单在管理员的 MCP 网关页面管理。详见 [MCP 网关指南](./mcp-gateway.md)。
+第三方 MCP 客户端访问 `/mcp/agent` 使用独立网关 token，与 Web/桌面的 JWT 会话分开签发和撤销。反向代理部署应配置 `MCP_GATEWAY_PUBLIC_URL` 为外部可访问的 HTTPS 根地址；数字员工按租户通过 `MCP_GATEWAY_EMPLOYEES` 显式开放，用户在「MCP 网关」页面管理个人令牌和待审批事项。详见 [MCP 网关指南](./mcp-gateway.md)。
 
 ## 部署模式与演示数据
 

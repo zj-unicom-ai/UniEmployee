@@ -5,8 +5,7 @@
 挂载了一个面向外部采集智能体的 MCP server。本模块按同样的方式挂载，
 但鉴权模型不同：market_research 是单一共享 Bearer token（一个租户一个
 密钥），这里的网关是"每个用户自己签发/撤销令牌"（见 `tokens.py`），
-且工具集是动态的两工具契约，不是像 market_research 那样的固定工具列表
-——对标 OpenWork `/mcp/agent` 的设计：工具集不随连接器数量膨胀。
+连接器和数字员工均通过固定工具集合分发。
 
 鉴权通过一个 ASGI 中间件完成（而不是 FastMCP 工具内部校验），这样
 `tools/list`（协议自描述）也需要有效令牌才能访问，和 market_research
@@ -100,6 +99,8 @@ def build_gateway_mcp() -> tuple[FastMCP, Any]:
         except Exception as exc:  # noqa: BLE001 - 网关对外，必须兜底不泄露堆栈
             return {"error": "execution_failed", "message": f"能力执行失败（{type(exc).__name__}）。"}
 
+    from .employee_tools import register_employee_tools
+    register_employee_tools(mcp, _current_principal)
     http_app = mcp.http_app(path="/agent", transport="streamable-http", stateless_http=True)
     return mcp, http_app
 
@@ -211,6 +212,12 @@ gateway_tokens_router = APIRouter(prefix="/api/mcp-gateway", tags=["mcp-gateway"
 class _IssueTokenInput(BaseModel):
     client_name: str = Field(default="", max_length=128)
     scopes: list[str] = Field(default_factory=lambda: ["mcp:read", "mcp:write"])
+
+
+@gateway_tokens_router.get("/approvals")
+async def list_my_gateway_approvals(context=Depends(auth.require_permission("employee:use"))):
+    from app import approvals
+    return {"items": approvals.pending_gateway_approvals(context.user_id, context.tenant_id)}
 
 
 @gateway_tokens_router.get("/tokens")

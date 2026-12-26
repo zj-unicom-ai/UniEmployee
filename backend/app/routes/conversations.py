@@ -8,6 +8,7 @@ from starlette.background import BackgroundTask
 from langgraph.types import Command
 
 from app import attachments, auth, runtime, approvals, conversations, catalog, traces, agent_runs
+from app.conversation_turns import start_turn
 from app.models import MessageIn, DecisionIn, ConversationUpdateIn
 from app.streaming import employee_of, reconstruct, conv_emp_map, conv_owner_map
 from app.streaming import conv_tenant_map
@@ -233,66 +234,10 @@ async def send_message(conv_id: str, body: MessageIn,
         raise HTTPException(404, "会话不存在")
     emp = employee_of(conv_id)
     _ensure_employee_access(context, emp)
-    from app.skill_runtime import validate_pinned_skills
-    try:
-        pinned_skills = validate_pinned_skills(emp, uid, body.pinned_skills)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    # 附件只接受本用户上传目录内的路径，防止伪造 /data/ 任意路径
-    atts = [a.model_dump() for a in body.attachments
-            if attachments.validate_attachment_path(uid, a.path)]
-    if len(atts) > attachments.MAX_ATTACHMENTS_PER_MESSAGE:
-        raise HTTPException(400, f"单条消息最多 {attachments.MAX_ATTACHMENTS_PER_MESSAGE} 个附件")
-    text = body.message.strip()
-    if not text and not atts:
-        raise HTTPException(400, "消息内容为空")
-    title = text[:40] or f"附件：{atts[0]['name']}"[:40]
-    preview = text[:60] or f"[附件] {atts[0]['name']}"
-    # 模型选择：请求体 model > 会话绑定 model > 员工默认
-    req_model = (body.model or "").strip()
-    try:
-        run = agent_runs.create(conv_id=conv_id, tenant_id=context.tenant_id,
-                                user_id=uid, employee_id=emp)
-    except agent_runs.ActiveRunError as exc:
-        raise HTTPException(409, {"error": "active_run", "run_id": exc.run_id}) from exc
-    try:
-        if not meta:
-            conversations.create(conv_id, emp, title=title, preview=preview,
-                                 count=1, user_id=uid, model=req_model or None,
-                                 tenant_id=context.tenant_id)
-        else:
-            if meta.get("user_id") == "default":
-                conversations.claim(conv_id, uid)
-            conversations.touch(conv_id, title=title, preview=preview, bump=1)
-            if req_model:
-                conversations.set_model(conv_id, req_model)
-        content = attachments.compose_user_content(body.message, atts)
-        # 数据分析员工：CSV/Excel 附件自动注册为 DuckDB 表（表格问答）。
-        if emp == "xiaoshu":
-            try:
-                from app.agent.analyst.fileqa import manager as fileqa_manager
-                reg_summary = fileqa_manager.register_attachments(atts, uid)
-            except Exception:
-                logger.warning("表格附件注册异常 conv=%s", conv_id, exc_info=True)
-                reg_summary = ""
-            if reg_summary:
-                content = attachments.compose_user_content(
-                    body.message, atts,
-                    guidance="csv/xlsx 数据文件已自动注册为可查询数据表，"
-                             "用 file_table_list 查看表结构，用 file_table_query "
-                             "编写 SQL 查询分析（DuckDB 只读）。" + reg_summary)
-        use_model = req_model or (meta or {}).get("model") or ""
-        input_ = {"messages": [{"role": "user", "content": content}],
-                  "pinned_skills": pinned_skills}
-        agent_runs.launch(
-            run["id"], input_, user_id=uid, role=context.role,
-            datasource_id=datasource_id, data_source=data_source,
-            model_override=use_model, tenant_id=context.tenant_id,
-            auth_context=context.as_runtime_config(),
-        )
-    except Exception:
-        agent_runs.finish(run["id"], "error", "运行启动前准备失败")
-        raise
+    if conv_id.startswith("c_mcp_"):
+        raise HTTPException(403, "请在发起会话的 MCP 客户端继续对话")
+    run = start_turn(conv_id, emp, body, context=context, meta=meta,
+                     datasource_id=datasource_id, data_source=data_source)
     return StreamingResponse(
         agent_runs.subscribe(run["id"]), media_type="text/event-stream",
         headers={"X-Run-ID": run["id"]},
@@ -386,6 +331,15 @@ async def decide(approval_id: str, body: DecisionIn,
         raise HTTPException(403, "无权处理该审批单")
     _ensure_employee_access(context, record["employee_id"])
     uid = record.get("user_id") or "default"
+    run_context = context
+    gateway = record["conversation_id"].startswith("c_mcp_")
+    if gateway:
+        from app.employee_gateway.policy import GatewayError, execution_context
+        try:
+            run_context = execution_context(record["conversation_id"], uid, context.tenant_id,
+                                            record["employee_id"])
+        except GatewayError as exc:
+            raise HTTPException(403, str(exc)) from exc
     try:
         run = agent_runs.create(conv_id=record["conversation_id"],
                                 tenant_id=context.tenant_id, user_id=uid,
@@ -397,10 +351,12 @@ async def decide(approval_id: str, body: DecisionIn,
                                   decided_by=context.user_id)
         if not record:
             raise HTTPException(404, "审批单不存在或已处理")
+        if gateway:
+            agent_runs.link_resume(approval_id, run["id"])
         if record.get("inner_thread"):
             agent_runs.launch(
-                run["id"], None, user_id=uid, role=context.role,
-                tenant_id=context.tenant_id, auth_context=context.as_runtime_config(),
+                run["id"], None, user_id=uid, role=run_context.role,
+                tenant_id=context.tenant_id, auth_context=run_context.as_runtime_config(),
                 refund_thread=record["inner_thread"],
                 refund_approved=body.decision == "approve",
             )
@@ -409,12 +365,14 @@ async def decide(approval_id: str, body: DecisionIn,
             if body.decision == "reject":
                 decisions[0]["message"] = "审批人已拒绝该请求"
             resume = Command(resume={"decisions": decisions})
-            agent_runs.launch(run["id"], resume, user_id=uid, role=context.role,
+            agent_runs.launch(run["id"], resume, user_id=uid, role=run_context.role,
                               tenant_id=context.tenant_id,
-                              auth_context=context.as_runtime_config())
+                              auth_context=run_context.as_runtime_config())
     except Exception:
         agent_runs.finish(run["id"], "error", "审批恢复启动失败")
         raise
+    if gateway:
+        return {"run_id": run["id"]}
     return StreamingResponse(
         agent_runs.subscribe(run["id"]), media_type="text/event-stream",
         headers={"X-Run-ID": run["id"]},

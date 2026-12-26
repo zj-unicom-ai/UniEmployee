@@ -125,6 +125,28 @@ def create(conversation_id: str, employee_id: str, tool_name: str, tool_args: di
     return record
 
 
+def pending_gateway_approvals(user_id: str, tenant_id: str) -> list[dict]:
+    """仅在平台登录态展示本人 MCP 审批的必要信息。"""
+    with _conn() as con:
+        rows = con.execute(
+            "SELECT approval_id,conversation_id,employee_id,tool,args,expires_at,status "
+            "FROM approvals WHERE user_id=? AND tenant_id=? AND status='pending' "
+            "AND substr(conversation_id,1,6)='c_mcp_' ORDER BY created_at",
+            (user_id, tenant_id),
+        ).fetchall()
+        return [r for row in rows
+                if (r := _expire_if_needed(con, _row_to_dict(row)))["status"] == "pending"]
+
+
+def has_pending(conversation_id: str) -> bool:
+    with _conn() as con:
+        row = con.execute(
+            "SELECT * FROM approvals WHERE conversation_id=? AND status='pending' LIMIT 1",
+            (conversation_id,),
+        ).fetchone()
+        return bool(row and _expire_if_needed(con, dict(row))["status"] == "pending")
+
+
 def decide(approval_id: str, decision: str, tenant_id: str | None = None,
            decided_by: str = "") -> dict | None:
     with _conn() as con:

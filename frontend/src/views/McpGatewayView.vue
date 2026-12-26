@@ -9,7 +9,7 @@
         <h2>MCP 网关</h2>
         <p>
           让 Claude Code、Cursor 或自研桌面客户端等第三方 MCP 工具，
-          接入你已连接的连接器与开放能力。令牌仅你本人可见一次，撤销立即生效。
+          调用已开放的数字员工和连接器。令牌仅你本人可见一次，撤销立即生效。
         </p>
       </div>
       <div class="heading-actions">
@@ -31,6 +31,24 @@
     </section>
 
     <n-spin :show="loading">
+      <section v-if="pending.length" class="approval-list">
+        <h3>数字员工待审批 · {{ pending.length }}</h3>
+        <article v-for="item in pending" :key="item.approval_id" class="token-row">
+          <div class="token-summary">
+            <strong>{{ item.employee_id }} 请求执行 {{ item.tool }}</strong>
+            <div class="token-meta">
+              <span>{{ item.approval_id }}</span>
+              <span>{{ formatDate(item.expires_at) }} 前有效</span>
+            </div>
+            <pre>{{ JSON.stringify(item.args, null, 2) }}</pre>
+          </div>
+          <div class="heading-actions">
+            <n-button :disabled="!!deciding" @click="decide(item, 'reject')">拒绝</n-button>
+            <n-button type="primary" :disabled="!!deciding" @click="decide(item, 'approve')">批准</n-button>
+          </div>
+        </article>
+      </section>
+      <h3>接入令牌</h3>
       <div v-if="items.length" class="token-list">
         <article v-for="item in items" :key="item.id" class="token-row">
           <div class="token-summary">
@@ -73,8 +91,10 @@
         />
         <n-checkbox-group v-model:value="issueDraft.scopes">
           <n-space vertical>
-            <n-checkbox value="mcp:read" label="读取（search_capabilities）" />
-            <n-checkbox value="mcp:write" label="执行（execute_capability，可写操作）" />
+            <n-checkbox value="mcp:read" label="检索连接器（search_capabilities）" />
+            <n-checkbox value="mcp:write" label="执行连接器（execute_capability，可写操作）" />
+            <n-checkbox value="employee:read" label="查看已开放的数字员工和技能简介" />
+            <n-checkbox value="employee:invoke" label="调用数字员工（含查看、追问、查询与取消任务）" />
           </n-space>
         </n-checkbox-group>
       </div>
@@ -111,11 +131,13 @@ defineOptions({ name: 'McpGatewayView' })
 const message = useMessage()
 const loading = ref(false)
 const items = ref([])
+const pending = ref([])
+const deciding = ref('')
 const busyId = ref('')
 
 const issueOpen = ref(false)
 const issuing = ref(false)
-const issueDraft = ref({ client_name: '', scopes: ['mcp:read', 'mcp:write'] })
+const issueDraft = ref({ client_name: '', scopes: [] })
 
 const revealOpen = ref(false)
 const revealedToken = ref('')
@@ -146,12 +168,31 @@ function copyText(text) {
 async function load() {
   loading.value = true
   try {
-    const { data } = await api.get('/mcp-gateway/tokens')
-    items.value = data.items || []
+    const [tokens, approvals] = await Promise.all([
+      api.get('/mcp-gateway/tokens'),
+      api.get('/mcp-gateway/approvals'),
+    ])
+    items.value = tokens.data.items || []
+    pending.value = approvals.data.items || []
   } catch (error) {
-    message.error(error.response?.data?.detail || '令牌列表读取失败')
+    message.error(error.response?.data?.detail || '网关信息读取失败')
   } finally {
     loading.value = false
+  }
+}
+
+async function decide(item, decision) {
+  if (decision === 'approve' && !window.confirm(`确认允许 ${item.employee_id} 执行 ${item.tool}？`)) return
+  deciding.value = item.approval_id
+  try {
+    await api.post(`/approvals/${encodeURIComponent(item.approval_id)}/decision`, { decision })
+    message.success('审批已处理，请在发起任务的客户端查询结果')
+  } catch (error) {
+    const detail = error.response?.data?.detail
+    message.error(typeof detail === 'string' ? detail : '审批提交失败，请刷新后重试')
+  } finally {
+    await load()
+    deciding.value = ''
   }
 }
 
@@ -165,7 +206,7 @@ async function issue() {
     revealedToken.value = data.token
     issueOpen.value = false
     revealOpen.value = true
-    issueDraft.value = { client_name: '', scopes: ['mcp:read', 'mcp:write'] }
+    issueDraft.value = { client_name: '', scopes: [] }
     await load()
   } catch (error) {
     message.error(error.response?.data?.detail || '签发失败')
@@ -202,6 +243,10 @@ onMounted(load)
 .endpoint-label { flex-shrink: 0; color: #52657a; font-size: 13px; font-weight: 600; }
 .endpoint-value { overflow: hidden; padding: 4px 8px; border-radius: 6px; background: #fff; color: #21374d; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .endpoint-hint { margin: 10px 0 0; color: #8491a0; font-size: 12px; line-height: 1.6; }
+.gateway-page h3 { margin: 0 0 12px; font-size: 16px; }
+.approval-list { margin-bottom: 24px; }
+.approval-list .token-row { align-items: flex-start; flex-wrap: wrap; }
+.approval-list pre { max-height: 220px; overflow: auto; margin: 10px 0 0; padding: 12px; background: #f5f7fa; white-space: pre-wrap; overflow-wrap: anywhere; }
 .token-list { border-top: 1px solid #e7ebf0; }
 .token-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 76px; padding: 14px 4px; border-bottom: 1px solid #e7ebf0; }
 .token-summary { min-width: 0; }

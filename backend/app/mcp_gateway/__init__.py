@@ -8,9 +8,8 @@ MCP 客户端（Claude Code / Cursor / 自研桌面 OpenCode 壳等）接入的�
 EE License 不能直接复制源码；这里是用 Python/FastAPI 按同样的设计原则
 重新实现）：
 
-1. 固定两工具契约：`search_capabilities` + `execute_capability`，工具集
-   不随企业接入的连接器数量线性膨胀，模型靠语义检索发现能力而不是一次性
-   看到全部工具定义。
+1. 连接器检索与执行保留原有两工具契约。数字员工的发现、调用、任务查询和取消
+   由 employee_tools 注册，运行权限和结果筛选在 app.employee_gateway 实现。
 2. Token 非自洽：现有 `app/auth.py` 的 JWT 校验已经做到"回库校验用户状态"
    （`_user_from_payload`），这里在其基础上为网关 token 再加一层强制反查
    ——网关 token 被显式撤销（`revoke_gateway_token`）后立即失效，不等待
