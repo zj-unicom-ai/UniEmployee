@@ -51,6 +51,7 @@ const tabs = [
   { key: 'sops', label: 'SOP', countKey: 'sops' },
   { key: 'connectors', label: '连接器', countKey: 'connectors' },
   { key: 'quick-prompts', label: '快捷问法', countKey: 'quick_prompts' },
+  { key: 'publication', label: '发布与集成' },
 ]
 
 const activeTab = computed(() => {

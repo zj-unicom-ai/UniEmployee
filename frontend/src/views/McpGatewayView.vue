@@ -14,7 +14,7 @@
       </div>
       <div class="heading-actions">
         <n-button secondary :loading="loading" @click="load">刷新</n-button>
-        <n-button type="primary" @click="issueOpen = true">新建接入令牌</n-button>
+        <n-button type="primary" @click="openIssue()">新建接入令牌</n-button>
       </div>
     </header>
 
@@ -48,6 +48,20 @@
           </div>
         </article>
       </section>
+      <section class="employee-list">
+        <h3>可接入的数字员工</h3>
+        <p v-if="!loading && !employees.length" class="endpoint-hint">暂无可接入的员工，请联系管理员检查发布范围和员工分配。</p>
+        <article v-for="employee in employees" :key="employee.id" class="token-row">
+          <div class="token-summary">
+            <strong>{{ employee.name }}</strong> <code>{{ employee.id }}</code>
+            <div class="description">{{ employee.description }}</div>
+          </div>
+          <div class="heading-actions">
+            <n-button v-if="employee.skill_enabled" size="small" @click="download(employee.id)">下载 Skill</n-button>
+            <n-button size="small" secondary type="primary" @click="openIssue(employee.id)">签发令牌</n-button>
+          </div>
+        </article>
+      </section>
       <h3>接入令牌</h3>
       <div v-if="items.length" class="token-list">
         <article v-for="item in items" :key="item.id" class="token-row">
@@ -60,6 +74,7 @@
             </div>
             <div class="token-meta">
               <span>权限：{{ item.scopes }}</span>
+              <span v-if="item.employee_ids?.length">授权员工：{{ item.employee_ids.map(employeeLabel).join('、') }}</span>
               <span>签发于 {{ formatDate(item.created_at) }}</span>
               <span>到期 {{ formatDate(item.expires_at) }}</span>
               <span v-if="item.last_used_at">最近使用 {{ formatDate(item.last_used_at) }}</span>
@@ -77,12 +92,12 @@
       </div>
       <n-empty v-else-if="!loading" description="还没有签发过接入令牌">
         <template #extra>
-          <n-button type="primary" size="small" @click="issueOpen = true">新建一个</n-button>
+          <n-button type="primary" size="small" @click="openIssue()">新建一个</n-button>
         </template>
       </n-empty>
     </n-spin>
 
-    <n-modal v-model:show="issueOpen" preset="card" title="新建接入令牌" class="issue-modal">
+    <n-modal v-model:show="issueOpen" preset="card" title="新建接入令牌" class="issue-modal" style="width: min(520px, 94vw)">
       <div class="issue-form">
         <n-input
           v-model:value="issueDraft.client_name"
@@ -97,16 +112,22 @@
             <n-checkbox value="employee:invoke" label="调用数字员工（含查看、追问、查询与取消任务）" />
           </n-space>
         </n-checkbox-group>
+        <div v-if="needsEmployees">
+          <strong>授权员工</strong>
+          <n-select v-model:value="issueDraft.employee_ids" :options="employeeOptions" multiple
+            filterable clearable placeholder="选择此客户端可以访问的员工" style="margin-top:8px" />
+          <p class="endpoint-hint">{{ employees.length ? '此令牌只对选中的员工有效。后续发布的员工不会自动加入。' : '当前没有可选员工，请先检查发布范围和分配。' }}</p>
+        </div>
       </div>
       <template #footer>
         <div class="issue-footer">
           <n-button @click="issueOpen = false">取消</n-button>
-          <n-button type="primary" :loading="issuing" :disabled="!issueDraft.scopes.length" @click="issue">签发</n-button>
+          <n-button type="primary" :loading="issuing" :disabled="!issueDraft.scopes.length || (needsEmployees && !issueDraft.employee_ids.length)" @click="issue">签发</n-button>
         </div>
       </template>
     </n-modal>
 
-    <n-modal v-model:show="revealOpen" preset="card" title="令牌已签发" class="reveal-modal">
+    <n-modal v-model:show="revealOpen" preset="card" title="令牌已签发" class="reveal-modal" style="width: min(560px, 94vw)" @after-leave="revealedToken = ''">
       <n-alert type="warning" :show-icon="false" class="reveal-alert">
         这是唯一一次能看到完整令牌的机会，关闭后不会再显示。请立即复制并粘贴到第三方客户端。
       </n-alert>
@@ -115,7 +136,10 @@
         <n-button size="small" @click="copyText(revealedToken)">复制</n-button>
       </div>
       <template #footer>
-        <n-button type="primary" @click="revealOpen = false">我已保存，关闭</n-button>
+        <div class="issue-footer">
+          <n-button @click="copyText(mcpConfig(endpointUrl, revealedToken))">复制 MCP 配置（含令牌）</n-button>
+          <n-button type="primary" @click="revealOpen = false">我已保存，关闭</n-button>
+        </div>
       </template>
     </n-modal>
   </div>
@@ -125,6 +149,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { useMessage } from 'naive-ui'
 import api from '../api.js'
+import { useRoute, useRouter } from 'vue-router'
+import { downloadSkill, mcpConfig } from '../utils/mcpGateway.js'
 
 defineOptions({ name: 'McpGatewayView' })
 
@@ -137,12 +163,34 @@ const busyId = ref('')
 
 const issueOpen = ref(false)
 const issuing = ref(false)
-const issueDraft = ref({ client_name: '', scopes: [] })
+const route = useRoute()
+const router = useRouter()
+const employees = ref([])
+const employeeOptions = computed(() => employees.value.map(e => ({
+  label: `${e.name} (${e.id})`, value: e.id,
+})))
+const issueDraft = ref({ client_name: '', scopes: [], employee_ids: [] })
+const needsEmployees = computed(() => issueDraft.value.scopes.some(s => s.startsWith('employee:')))
+
+function employeeLabel(id) {
+  return employees.value.find(e => e.id === id)?.name || `${id}（当前不可用）`
+}
+
+function openIssue(employeeId) {
+  issueDraft.value = { client_name: '', scopes: employeeId ? ['employee:invoke'] : [],
+    employee_ids: employeeId ? [employeeId] : [] }
+  issueOpen.value = true
+}
+
+async function download(id) {
+  try { await downloadSkill(id) }
+  catch { message.error('下载失败，请刷新后检查员工授权') }
+}
 
 const revealOpen = ref(false)
 const revealedToken = ref('')
 
-const endpointUrl = computed(() => `${location.origin}/mcp/agent`)
+const endpointUrl = ref(`${location.origin}/mcp/agent`)
 
 function formatDate(value) {
   if (!value) return '—'
@@ -159,7 +207,11 @@ function isExpired(value) {
 }
 
 function copyText(text) {
-  navigator.clipboard?.writeText(text).then(
+  if (!navigator.clipboard) {
+    message.warning('浏览器无法访问剪贴板，请手动复制令牌')
+    return
+  }
+  navigator.clipboard.writeText(text).then(
     () => message.success('已复制'),
     () => message.error('复制失败，请手动选中复制'),
   )
@@ -168,10 +220,13 @@ function copyText(text) {
 async function load() {
   loading.value = true
   try {
-    const [tokens, approvals] = await Promise.all([
+    const [tokens, approvals, catalog] = await Promise.all([
       api.get('/mcp-gateway/tokens'),
       api.get('/mcp-gateway/approvals'),
+      api.get('/mcp-gateway/employees'),
     ])
+    employees.value = catalog.data.items
+    endpointUrl.value = catalog.data.endpoint
     items.value = tokens.data.items || []
     pending.value = approvals.data.items || []
   } catch (error) {
@@ -202,11 +257,12 @@ async function issue() {
     const { data } = await api.post('/mcp-gateway/tokens', {
       client_name: issueDraft.value.client_name.trim(),
       scopes: issueDraft.value.scopes,
+      employee_ids: needsEmployees.value ? issueDraft.value.employee_ids : [],
     })
     revealedToken.value = data.token
     issueOpen.value = false
     revealOpen.value = true
-    issueDraft.value = { client_name: '', scopes: [] }
+    issueDraft.value = { client_name: '', scopes: [], employee_ids: [] }
     await load()
   } catch (error) {
     message.error(error.response?.data?.detail || '签发失败')
@@ -229,11 +285,19 @@ async function revoke(item) {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await load()
+  const id = route.query.employee
+  if (typeof id === 'string') {
+    if (employees.value.some(e => e.id === id)) openIssue(id)
+    else message.warning('该员工当前不可用，请检查授权')
+    router.replace({ name: 'mcp-gateway' })
+  }
+})
 </script>
 
 <style scoped>
-.gateway-page { max-width: 1120px; margin: 0 auto; padding: 12px 8px 40px; color: #102238; }
+.gateway-page { height:100%; overflow-y:auto; max-width: 1120px; margin: 0 auto; padding: 12px 8px 40px; color: #102238; }
 .page-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 24px; }
 .page-heading h2 { margin: 0; color: #102238; font-size: 24px; font-weight: 680; letter-spacing: -.025em; }
 .page-heading p { max-width: 680px; margin: 8px 0 0; color: #6f7e91; font-size: 14px; line-height: 1.65; }
@@ -247,6 +311,11 @@ onMounted(load)
 .approval-list { margin-bottom: 24px; }
 .approval-list .token-row { align-items: flex-start; flex-wrap: wrap; }
 .approval-list pre { max-height: 220px; overflow: auto; margin: 10px 0 0; padding: 12px; background: #f5f7fa; white-space: pre-wrap; overflow-wrap: anywhere; }
+.employee-list { margin-bottom: 28px; }
+.employee-list code { margin-left: 6px; color: #64748b; font-size: 12px; }
+.description { color: #52657a; margin-top: 4px; overflow-wrap: anywhere; }
+.employee-list .token-row { flex-wrap: wrap; }
+.employee-list .token-summary { flex: 1 1 240px; }
 .token-list { border-top: 1px solid #e7ebf0; }
 .token-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 76px; padding: 14px 4px; border-bottom: 1px solid #e7ebf0; }
 .token-summary { min-width: 0; }
@@ -254,7 +323,7 @@ onMounted(load)
 .token-title-line strong { color: #102238; font-size: 15px; font-weight: 650; }
 .token-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; color: #8795a5; font-size: 12px; }
 .issue-form { display: flex; flex-direction: column; gap: 16px; }
-.issue-footer { display: flex; justify-content: flex-end; gap: 8px; }
+.issue-footer { display: flex; flex-wrap:wrap; justify-content: flex-end; gap: 8px; }
 .reveal-alert { margin-bottom: 14px; }
 .reveal-token-row { display: flex; align-items: center; gap: 10px; }
 .reveal-token { overflow-wrap: anywhere; flex: 1; padding: 10px; border-radius: 7px; background: #f5f7fa; color: #21374d; font-size: 13px; }

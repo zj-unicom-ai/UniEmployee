@@ -14,7 +14,8 @@ from app.streaming import sse
 
 
 def issue(user="u1", scopes=("employee:invoke",)):
-    return tokens.issue_token(user, "t1", scopes=list(scopes))["token"]
+    ids = ["net", "other"] if any(s.startswith("employee:") for s in scopes) else []
+    return tokens.issue_token(user, "t1", scopes=list(scopes), employee_ids=ids)["token"]
 
 
 @pytest.fixture
@@ -258,3 +259,129 @@ def test_cancel_before_first_schedule_releases_lock():
         assert agent_runs.active_for_conversation("early") is None
 
     asyncio.run(scenario())
+
+
+@pytest.fixture
+def publication_client(client):
+    from app.routes.admin import router as admin_router
+
+    client.app.include_router(admin_router)
+    client.app.dependency_overrides.pop(auth.get_auth_context)
+    catalog.create_user("admin2", "unused", user_id="admin2", tenant_id="t2", role="admin")
+
+    def login(uid):
+        client.app.dependency_overrides[auth.get_current_user] = lambda: catalog.get_user(uid)
+        return client
+
+    return login
+
+
+def test_publication_access_and_live_changes(publication_client, monkeypatch):
+    from app import audit
+
+    login = publication_client
+    path = "/api/admin/employees/net/publication"
+    assert login("u1").put(path, json={"enabled": False}).status_code == 403
+    assert login("reviewer").get(path).json()["publication"]["source"] == "environment"
+    assert not login("admin2").get(path).json()["publication"]["enabled"]
+    admin = login("reviewer")
+    for value in ({"user_ids": ["admin2"]}, {"org_ids": ["missing"]}, {}):
+        assert admin.put(path, json={"enabled": True, "audience": "selected", **value}).status_code == 422
+    org = catalog.create_org("业务部")
+    child = catalog.create_org("子部门", org)
+    catalog.update_user("u1", org_id=org, set_org=True)
+    catalog.update_user("u2", org_id=child, set_org=True)
+    body = {"enabled": True, "description": "处理业务咨询", "audience": "selected", "org_ids": [org]}
+    assert admin.put(path, json=body).status_code == 200
+    assert not login("admin2").get(path).json()["publication"]["enabled"]
+    token_path = "/api/mcp-gateway/tokens"
+    grant = {"scopes": ["employee:invoke"], "employee_ids": ["net", "net"]}
+    assert login("u2").post(token_path, json=grant).status_code == 422
+    assert login("reviewer").post(token_path, json=grant).status_code == 422
+    user = login("u1")
+    for invalid in ({"scopes": ["employee:read"]}, {"employee_ids": ["net"]},
+                    {**grant, "employee_ids": ["net", "unassigned"]}):
+        assert user.post(token_path, json=invalid).status_code == 422
+    issued = user.post(token_path, json=grant).json()
+    token = issued["token"]
+    assert issued["employee_ids"] == ["net"]
+    assert user.get(token_path).json()["items"][0]["employee_ids"] == ["net"]
+    assert token not in user.get(token_path).text
+    assert call(user, token, "list_employees")["employees"] == [
+        {"id": "net", "name": "net", "role": "处理业务咨询"}]
+    assert call(user, token, "get_employee", employee_id="net")["role"] == "处理业务咨询"
+    assert call(user, token, "invoke_employee", employee_id="other", message="x")["error"] == "employee_unavailable"
+    assert not tokens.employee_grant_active(issued["id"], "u1", "t1", "other")
+    catalog.update_user("u1", org_id=None, set_org=True)
+    assert not call(user, token, "list_employees")["employees"]
+    assert login("reviewer").put(path, json={**body, "user_ids": ["u1"]}).status_code == 200
+    assert call(user, token, "list_employees")["employees"]
+
+    async def stream(*args, **kwargs):
+        yield sse({"type": "token", "content": "ok"})
+        yield sse({"type": "message_end"})
+
+    monkeypatch.setattr(agent_runs, "_stream_run", stream)
+    done = call(user, token, "invoke_employee", employee_id="net", message="业务咨询")
+    assert done["answer"] == "ok"
+    assert login("reviewer").put(path, json={"enabled": False}).status_code == 200
+    assert call(user, token, "get_employee_run", run_id=done["run_id"])["error"] == "employee_unavailable"
+    assert not call(user, token, "list_employees")["employees"]
+    assert audit.list_logs(obj_type="employee_publication")[1] == 3
+
+
+def test_employee_skill_download_is_private_and_portable(publication_client, monkeypatch):
+    import io
+    import zipfile
+    import yaml
+
+    login = publication_client
+    monkeypatch.setenv("MCP_GATEWAY_PUBLIC_URL", "https://example.org/ue/")
+    path = "/api/admin/employees/hidden/publication"
+    download = "/api/mcp-gateway/employees/hidden/skill"
+    catalog.assign_employee("u1", "hidden")
+    assert login("u1").get(download).status_code == 404
+    payload = {"enabled": True, "audience": "selected", "user_ids": ["u1"],
+               "description": "售前: 产品咨询\n---\n其他信息", "skill_enabled": True}
+    assert login("reviewer").put(path, json=payload).status_code == 200
+    assert login("admin2").get(download).status_code == 404
+    assert login("u2").get(download).status_code == 404
+    directory = login("u1").get("/api/mcp-gateway/employees").json()
+    assert directory["endpoint"] == "https://example.org/ue/mcp/agent"
+    assert next(r["skill_enabled"] for r in directory["items"] if r["id"] == "hidden")
+    archive = login("u1").get(download)
+    assert archive.status_code == 200 and archive.headers["cache-control"] == "no-store"
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as z:
+        assert z.namelist() == ["uniemployee-hidden/SKILL.md"]
+        content = z.read(z.namelist()[0]).decode()
+    meta = yaml.safe_load(content.split("\n---\n")[0])
+    assert set(meta) == {"name", "description"} and "产品咨询" in meta["description"]
+    assert "私有人设" not in content and "ue_mcp_" not in content
+    assert "invoke_employee" in content and '"hidden"' in content
+    assert login("reviewer").put(path, json={**payload, "skill_enabled": False}).status_code == 200
+    assert login("u1").get(download).status_code == 404
+
+
+def test_old_tokens_snapshot_only_original_environment_on_upgrade(client, monkeypatch):
+    from app.employee_gateway import publications
+
+    token = issue()
+    con = catalog.db._conn()
+    con.execute("ALTER TABLE mcp_gateway_tokens DROP COLUMN employee_ids")
+    con.commit()
+    con.close()
+    monkeypatch.setenv("MCP_GATEWAY_EMPLOYEES", '{"t1":["net"]}')
+    catalog.init()
+    publications.save("t1", "other", publications.Publication(enabled=True), "reviewer")
+    monkeypatch.setenv("MCP_GATEWAY_EMPLOYEES", '{"t1":["net","other"]}')
+    catalog.init()
+    assert [e["id"] for e in call(client, token, "list_employees")["employees"]] == ["net"]
+
+
+def test_publication_does_not_reactivate_after_recreation(publication_client):
+    admin = publication_client("reviewer")
+    path = "/api/admin/employees/net/publication"
+    assert admin.put(path, json={"enabled": True}).status_code == 200
+    catalog.delete_employee("net")
+    catalog.create_employee({"id": "net", "name": "重新创建的员工"})
+    assert not admin.get(path).json()["publication"]["enabled"]

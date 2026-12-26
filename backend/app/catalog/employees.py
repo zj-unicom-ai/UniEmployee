@@ -320,6 +320,9 @@ def delete_employee(emp_id: str):
     cur = con.cursor()
     cur.execute("UPDATE employees SET deleted_at=? WHERE id=? AND deleted_at IS NULL",
                 (now, emp_id))
+    # 保留关闭记录，避免重建同 ID 员工时回退到旧环境名单。
+    cur.execute("UPDATE employee_publications SET config=?,updated_at=? WHERE employee_id=?",
+                (json.dumps({"enabled": False}), now, emp_id))
     for table in ("employee_skills", "employee_tools", "employee_kbs",
                   "employee_sops", "employee_connectors"):
         cur.execute(f"DELETE FROM {table} WHERE employee_id=?", (emp_id,))

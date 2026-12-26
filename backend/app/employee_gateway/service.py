@@ -13,16 +13,17 @@ from .policy import GatewayError, access, owned_conversation, require_employee
 
 
 def list_employees(principal: Principal) -> dict:
-    _, ids = access(principal, discover=True)
-    return {"employees": [{k: row[k] for k in ("id", "name", "role")}
-                          for row in catalog.list_employees_meta() if row["id"] in ids]}
+    _, allowed = access(principal, discover=True)
+    return {"employees": [{"id": row["id"], "name": row["name"],
+                           "role": allowed[row["id"]].description or row["role"]}
+                          for row in catalog.list_employees_meta() if row["id"] in allowed]}
 
 
 def get_employee(principal: Principal, employee_id: str) -> dict:
-    _, ids = access(principal, discover=True)
-    cfg = require_employee(ids, employee_id)
+    _, allowed = access(principal, discover=True)
+    cfg = require_employee(allowed, employee_id)
     skills = skill_snapshot(employee_id, principal.user_id)
-    return {"id": employee_id, "name": cfg["name"], "role": cfg["role"],
+    return {"id": employee_id, "name": cfg["name"], "role": allowed[employee_id].description or cfg["role"],
             "examples": cfg["quick_prompts"][:3],
             "skills": [{k: s[k] for k in ("name", "title", "description")} for s in skills]}
 
@@ -30,8 +31,8 @@ def get_employee(principal: Principal, employee_id: str) -> dict:
 async def invoke_employee(principal: Principal, employee_id: str, message: str,
                           conversation_id: str | None, pinned_skills: list[str] | None,
                           wait_seconds: int) -> dict:
-    context, ids = access(principal)
-    require_employee(ids, employee_id)
+    context, allowed = access(principal)
+    require_employee(allowed, employee_id)
     meta = None
     if conversation_id is not None:
         meta = owned_conversation(principal, conversation_id, employee_id)
@@ -52,13 +53,13 @@ async def invoke_employee(principal: Principal, employee_id: str, message: str,
 
 
 def _owned_run(principal: Principal, run_id: str) -> dict:
-    _, ids = access(principal)
+    _, allowed = access(principal)
     run = agent_runs.get(run_id)
     if (not run or run["user_id"] != principal.user_id
             or run["tenant_id"] != principal.tenant_id):
         raise GatewayError("not_found", "会话或任务不可用。")
     owned_conversation(principal, run["conv_id"], run["employee_id"])
-    require_employee(ids, run["employee_id"])
+    require_employee(allowed, run["employee_id"])
     return run
 
 
@@ -108,7 +109,7 @@ async def get_employee_run(principal: Principal, run_id: str, wait_seconds: int 
     run = _owned_run(principal, run_id)
     if wait_seconds and run["status"] not in agent_runs.TERMINAL:
         await agent_runs.wait_for_run(run_id, wait_seconds)
-        if not employee_grant_active(principal.token_id, principal.user_id, principal.tenant_id):
+        if not employee_grant_active(principal.token_id, principal.user_id, principal.tenant_id, run["employee_id"]):
             raise GatewayError("access_denied", "令牌已失效。")
         run = _owned_run(principal, run_id)
     return _result(run)

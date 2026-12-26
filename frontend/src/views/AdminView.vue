@@ -37,7 +37,13 @@
             <div class="model">{{ e.model || '未设置模型' }}</div>
             <div class="custom-card-actions">
               <div class="card-enter">进入工作台 →</div>
-              <n-button size="tiny" quaternary type="primary" @click.stop="goQuickPrompts(e.id)">管理快捷问法</n-button>
+              <div>
+                <n-button size="tiny" quaternary type="primary" @click.stop="goQuickPrompts(e.id)">快捷问法</n-button>
+                <n-button size="tiny" quaternary :type="e.mcp_published ? 'success' : 'primary'"
+                  @click.stop="router.push({ name: 'employee-publication', params: { id: e.id } })">
+                  {{ e.mcp_published ? '已发布 · 管理' : '发布与集成' }}
+                </n-button>
+              </div>
             </div>
           </div>
         </div>
@@ -73,7 +79,13 @@
             </div>
             <div class="custom-card-actions">
               <div class="card-enter">配置详情 →</div>
-              <n-button size="tiny" quaternary type="primary" @click.stop="goQuickPrompts(e.id)">管理快捷问法</n-button>
+              <div>
+                <n-button size="tiny" quaternary type="primary" @click.stop="goQuickPrompts(e.id)">快捷问法</n-button>
+                <n-button size="tiny" quaternary :type="e.mcp_published ? 'success' : 'primary'"
+                  @click.stop="router.push({ name: 'employee-publication', params: { id: e.id } })">
+                  {{ e.mcp_published ? '已发布 · 管理' : '发布与集成' }}
+                </n-button>
+              </div>
             </div>
           </div>
         </div>
