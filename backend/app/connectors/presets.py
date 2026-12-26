@@ -155,6 +155,15 @@ CONNECTOR_PRESETS: list[dict] = [
         },
     },
     {
+        "id": "healthvietnam",
+        "name": "Health Vietnam",
+        "description": "开源双语医学指南、ICD-10 查询与 WHO 亚太临床计算器（仅公开只读参考，勿传个人健康隐私）。",
+        "config": {
+            "transport": "http",
+            "url": "https://healthvietnam.com/mcp",
+        },
+    },
+    {
         "id": "huggingface",
         "name": "Hugging Face",
         "description": "浏览 HuggingFace 模型、数据集和 Spaces。",
