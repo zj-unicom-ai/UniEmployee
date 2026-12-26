@@ -12,7 +12,7 @@
 | [自定义工具开发](./custom-tools.md) | @tool 三处登记、人工审批标记、运行时上下文、产物文件推送 | 开发者 |
 | [Web 与桌面连接器链路](./connector-module-logic.md) | 个人分配、OAuth 凭据边界、桌面 MCP 桥接与撤权行为 | 开发者 / 管理员 |
 | [OAuth MCP 连接器配置](./oauth-mcp-connectors.md) | 回调地址、加密密钥、OAuth App、预设与授权排障 | 管理员 / 运维 |
-| [MCP 服务端网关](./mcp-gateway.md) | 为 Claude Code、Cursor 等第三方客户端签发 token 并调用已授权能力 | 管理员 / 开发者 |
+| [MCP 服务端网关](./mcp-gateway.md) | 管理员发布员工与调用范围，用户签发令牌、下载专属 Skill，第三方客户端经 `/mcp/agent` 调用数字员工与已授权连接器 | 管理员 / 开发者 |
 | [产物工作区与部门协作](./artifact-workspace.md) | 个人产物归档、部门共享、文件访问控制与部署注意事项 | 普通用户 / 管理员 / 运维 |
 | [桌面 App 实施方案（OpenCode 引擎）](./desktop-opencode-app-implementation-plan.md) | 参考 OpenWork 的工作区、任务与本地引擎能力；桌面架构、阶段交付和企业接入边界 | 产品负责人 / 技术负责人 / 开发者 |
 | [桌面核心流程与设置模块验收](./desktop-core-verification-2026-11-22.md) | 核心对话、技能、附件、云端入口隐藏、12 个设置页面中文化与构建/回归结果 | 产品负责人 / 开发者 / 验收人员 |
