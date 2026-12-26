@@ -209,3 +209,20 @@ def test_postgres_langgraph_checkpoint_and_store_roundtrip():
             assert item.value == {"probe": "store-ok"}
 
     asyncio.run(roundtrip())
+
+
+def test_postgres_employee_publication_and_scoped_token():
+    from app.employee_gateway import publications, service
+    from app.mcp_gateway import tokens
+
+    tenant = "t_" + uuid.uuid4().hex
+    emp = catalog.create_employee({"name": "PG 员工"})
+    uid = catalog.create_user(tenant, "unused", tenant_id=tenant)
+    catalog.assign_employee(uid, emp)
+    publications.save(tenant, emp, publications.Publication(enabled=True, description="公开介绍"), uid)
+    issued = tokens.issue_token(uid, tenant, scopes=["employee:invoke"], employee_ids=[emp])
+    principal = tokens.verify_token("Bearer " + issued["token"])
+    assert service.list_employees(principal)["employees"] == [
+        {"id": emp, "name": "PG 员工", "role": "公开介绍"}]
+    publications.save(tenant, emp, publications.Publication(enabled=False), uid)
+    assert not service.list_employees(principal)["employees"]

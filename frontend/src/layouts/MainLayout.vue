@@ -152,6 +152,7 @@ const settingsNavOptions = [
 const pageTitleMap = {
   home: '平台首页', chat: '对话工作台', artifacts: '产物工作区', history: '会话历史',
   trace: '执行过程', resources: '资源中心', 'my-connectors': '连接器', 'mcp-gateway': 'MCP 网关',
+  'employee-publication': '发布与集成',
   admin: '员工管理', users: '系统设置 · 用户管理', 'change-password': '修改密码',
 
   automation: '系统设置 · 自动任务',
@@ -172,6 +173,7 @@ const activeKey = computed(() => {
   const n = route.name
   if (n === 'change-password' || n === 'profile') return undefined
   if (n === 'market-intel') return undefined
+  if (n === 'employee-publication') return 'admin'
   // 安全护栏两个 tab 都高亮侧边栏「系统设置 → 安全护栏」子项
   if (n === 'guard-words' || n === 'guard-tools') return 'guard-words'
   return n

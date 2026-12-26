@@ -62,6 +62,7 @@ const action = ref(null)
 
 const objOptions = [
   { label: '员工', value: 'employee' },
+  { label: '员工发布', value: 'employee_publication' },
   { label: '技能', value: 'skill' },
   { label: '工具', value: 'tool' },
   { label: '知识库', value: 'kb' },

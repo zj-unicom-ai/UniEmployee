@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
@@ -47,6 +48,14 @@ def _normalize_scopes(scopes: list[str] | None) -> list[str]:
     return normalized
 
 
+def _employee_ids(raw: str) -> list[str]:
+    try:
+        ids = json.loads(raw)
+    except (ValueError, TypeError):
+        return []
+    return ids if isinstance(ids, list) and all(isinstance(i, str) for i in ids) else []
+
+
 def issue_token(
     user_id: str,
     tenant_id: str,
@@ -54,9 +63,24 @@ def issue_token(
     client_name: str = "",
     scopes: list[str] | None = None,
     ttl_hours: int = DEFAULT_TTL_HOURS,
+    employee_ids: list[str] | None = None,
 ) -> dict:
     """为一个已登录用户签发一枚网关令牌，返回其明文（仅此一次可见）。"""
     normalized_scopes = _normalize_scopes(scopes)
+    selected = list(dict.fromkeys(employee_ids or []))
+    if {"employee:read", "employee:invoke"}.intersection(normalized_scopes):
+        from app.employee_gateway.policy import owner_access, GatewayError
+        if not selected:
+            raise GatewayTokenError("请选择授权的数字员工")
+        try:
+            _, available = owner_access(user_id, tenant_id)
+        except GatewayError as exc:
+            raise GatewayTokenError(str(exc)) from exc
+        existing = {row["id"] for row in catalog.list_employees_meta()}
+        if not set(selected).issubset(available.keys() & existing):
+            raise GatewayTokenError("所选员工未开放或未分配，请刷新后重试")
+    elif selected:
+        raise GatewayTokenError("选择员工需要数字员工权限")
     secret = secrets.token_urlsafe(32)
     token_id = f"mcpgw_{secrets.token_hex(12)}"
     created_at = now_str()
@@ -66,8 +90,8 @@ def issue_token(
     con = _conn()
     con.execute(
         "INSERT INTO mcp_gateway_tokens"
-        "(id,token_hash,user_id,tenant_id,client_name,scopes,created_at,expires_at) "
-        "VALUES(?,?,?,?,?,?,?,?)",
+        "(id,token_hash,user_id,tenant_id,client_name,scopes,created_at,expires_at,employee_ids) "
+        "VALUES(?,?,?,?,?,?,?,?,?)",
         (
             token_id,
             _hash(secret),
@@ -77,6 +101,7 @@ def issue_token(
             " ".join(normalized_scopes),
             created_at,
             expires_at,
+            json.dumps(selected),
         ),
     )
     con.commit()
@@ -85,6 +110,7 @@ def issue_token(
         "id": token_id,
         "token": f"{TOKEN_PREFIX}{secret}",
         "scopes": normalized_scopes,
+        "employee_ids": selected,
         "expires_at": expires_at,
     }
 
@@ -93,13 +119,13 @@ def list_tokens(user_id: str, tenant_id: str) -> list[dict]:
     """列出某用户名下所有网关令牌的非敏感元信息（永不返回令牌原文）。"""
     con = _conn()
     rows = con.execute(
-        "SELECT id,client_name,scopes,created_at,expires_at,revoked_at,last_used_at "
+        "SELECT id,client_name,scopes,employee_ids,created_at,expires_at,revoked_at,last_used_at "
         "FROM mcp_gateway_tokens WHERE user_id=? AND tenant_id=? "
         "ORDER BY created_at DESC",
         (user_id, tenant_id),
     ).fetchall()
     con.close()
-    return [dict(row) for row in rows]
+    return [{**dict(row), "employee_ids": _employee_ids(row["employee_ids"])} for row in rows]
 
 
 def revoke_token(token_id: str, user_id: str, tenant_id: str) -> bool:
@@ -120,13 +146,15 @@ def revoke_token(token_id: str, user_id: str, tenant_id: str) -> bool:
 class Principal:
     """一次校验通过后的调用身份，供网关路由和工具分发使用。"""
 
-    __slots__ = ("user_id", "tenant_id", "scopes", "token_id")
+    __slots__ = ("user_id", "tenant_id", "scopes", "token_id", "employee_ids")
 
-    def __init__(self, user_id: str, tenant_id: str, scopes: set[str], token_id: str):
+    def __init__(self, user_id: str, tenant_id: str, scopes: set[str], token_id: str,
+                 employee_ids: tuple[str, ...] = ()):
         self.user_id = user_id
         self.tenant_id = tenant_id
         self.scopes = scopes
         self.token_id = token_id
+        self.employee_ids = frozenset(employee_ids)
 
     def has_scope(self, scope: str) -> bool:
         return scope in self.scopes
@@ -145,7 +173,7 @@ def verify_token(authorization_header: str | None) -> Principal:
 
     con = _conn()
     row = con.execute(
-        "SELECT id,user_id,tenant_id,scopes,expires_at,revoked_at "
+        "SELECT id,user_id,tenant_id,scopes,employee_ids,expires_at,revoked_at "
         "FROM mcp_gateway_tokens WHERE token_hash=?",
         (_hash(secret),),
     ).fetchone()
@@ -184,19 +212,21 @@ def verify_token(authorization_header: str | None) -> Principal:
     scopes = {s for s in (row.get("scopes") or "").split() if s in VALID_SCOPES}
     if not scopes:
         raise GatewayTokenError("令牌缺少有效的权限范围。")
-    return Principal(row["user_id"], row["tenant_id"], scopes, row["id"])
+    return Principal(row["user_id"], row["tenant_id"], scopes, row["id"],
+                     tuple(_employee_ids(row["employee_ids"])))
 
 
-def employee_grant_active(token_id: str, user_id: str, tenant_id: str) -> bool:
+def employee_grant_active(token_id: str, user_id: str, tenant_id: str, employee_id: str) -> bool:
     """平台恢复外部审批时，原接入授权必须仍然有效。"""
     con = _conn()
     try:
         row = con.execute(
-            "SELECT scopes FROM mcp_gateway_tokens WHERE id=? AND user_id=? AND tenant_id=? "
+            "SELECT scopes,employee_ids FROM mcp_gateway_tokens WHERE id=? AND user_id=? AND tenant_id=? "
             "AND revoked_at IS NULL AND expires_at>?",
             (token_id, user_id, tenant_id, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")),
         ).fetchone()
-        return bool(row and "employee:invoke" in row["scopes"].split())
+        return bool(row and "employee:invoke" in row["scopes"].split()
+                    and employee_id in _employee_ids(row["employee_ids"]))
     finally:
         con.close()
 

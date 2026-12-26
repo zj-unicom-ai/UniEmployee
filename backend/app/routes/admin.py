@@ -15,6 +15,7 @@ from pathlib import Path
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
 
 from app import audit, auth, catalog, runtime, traces
+from app.employee_gateway import publications
 from app.models import (UserCreateIn, UserUpdateIn, PasswordIn,
                         OrgCreateIn, OrgUpdateIn)
 from app.paths import PROJECT_ROOT
@@ -86,8 +87,10 @@ async def admin_defaults():
 # ---- 员工 CRUD ----
 
 @router.get("/employees")
-async def admin_list_employees():
-    return [catalog.get_full_employee(e["id"]) for e in catalog.list_employees_meta()]
+async def admin_list_employees(admin: dict = Depends(auth.require_admin)):
+    published = {eid for eid, cfg in publications.for_tenant(admin["tenant_id"]).items() if cfg.enabled}
+    return [{**catalog.get_full_employee(e["id"]), "mcp_published": e["id"] in published}
+            for e in catalog.list_employees_meta()]
 
 
 @router.get("/employees/{emp_id}")
@@ -96,6 +99,32 @@ async def admin_get_employee(emp_id: str):
     if not cfg:
         return {"error": "员工不存在"}
     return cfg
+
+
+@router.get("/employees/{emp_id}/publication")
+async def employee_publication(emp_id: str, admin: dict = Depends(auth.require_admin)):
+    if not catalog.get_employee_config(emp_id):
+        raise HTTPException(404, "员工不存在")
+    tenant = admin["tenant_id"]
+    return {"publication": publications.settings(tenant, emp_id),
+            **publications.audience_options(tenant, emp_id)}
+
+
+@router.put("/employees/{emp_id}/publication")
+async def publish_employee(emp_id: str, body: publications.Publication, request: Request,
+                           admin: dict = Depends(auth.require_admin)):
+    if not catalog.get_employee_config(emp_id):
+        raise HTTPException(404, "员工不存在")
+    tenant = admin["tenant_id"]
+    before = publications.settings(tenant, emp_id)
+    try:
+        publications.save(tenant, emp_id, body, admin["id"])
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    after = publications.settings(tenant, emp_id)
+    audit.log("update", "employee_publication", emp_id, admin, request,
+              before={**before, "tenant_id": tenant}, after={**after, "tenant_id": tenant})
+    return after
 
 
 @router.put("/employees/{emp_id}/quick-prompts")

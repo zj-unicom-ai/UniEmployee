@@ -19,13 +19,15 @@ import logging
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_http_request
 from pydantic import BaseModel, Field
 
-from app import auth
+from app import auth, catalog
+from app.employee_gateway import policy, publications
+from app.employee_gateway.skill_export import build_skill
 from app.mcp_gateway import capabilities, tokens
 
 log = logging.getLogger("app.mcp.gateway")
@@ -211,7 +213,39 @@ gateway_tokens_router = APIRouter(prefix="/api/mcp-gateway", tags=["mcp-gateway"
 
 class _IssueTokenInput(BaseModel):
     client_name: str = Field(default="", max_length=128)
+    employee_ids: list[str] = Field(default_factory=list, max_length=500)
     scopes: list[str] = Field(default_factory=lambda: ["mcp:read", "mcp:write"])
+
+
+def _available(context) -> dict:
+    try:
+        return policy.owner_access(context.user_id, context.tenant_id)[1]
+    except policy.GatewayError as exc:
+        raise HTTPException(403, str(exc)) from exc
+
+
+@gateway_tokens_router.get("/employees")
+async def gateway_employees(request: Request, context=Depends(auth.require_permission("employee:use"))):
+    allowed = _available(context)
+    items = [{"id": row["id"], "name": row["name"],
+              "description": allowed[row["id"]].description or row["role"],
+              "skill_enabled": allowed[row["id"]].skill_enabled}
+             for row in catalog.list_employees_meta() if row["id"] in allowed]
+    return {"items": items, "endpoint": _resource_url(request)}
+
+
+@gateway_tokens_router.get("/employees/{emp_id}/skill")
+async def download_employee_skill(emp_id: str, context=Depends(auth.require_permission("employee:use"))):
+    # 管理员可分发本租户发布包。执行时仍须持有本人有权使用该员工的令牌。
+    configs = publications.for_tenant(context.tenant_id) if context.allows("*") else _available(context)
+    config = configs.get(emp_id)
+    employee = catalog.get_employee_config(emp_id) if config and config.enabled and config.skill_enabled else None
+    if not employee:
+        raise HTTPException(404, "该员工未开放 Skill 下载")
+    filename, content = build_skill(emp_id, employee["name"], config.description or employee["role"])
+    return Response(content, media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store",
+    })
 
 
 @gateway_tokens_router.get("/approvals")
@@ -238,10 +272,9 @@ async def issue_my_gateway_token(
             context.tenant_id,
             client_name=body.client_name,
             scopes=body.scopes,
+            employee_ids=body.employee_ids,
         )
     except tokens.GatewayTokenError as exc:
-        from fastapi import HTTPException
-
         raise HTTPException(422, str(exc)) from exc
     return issued
 
