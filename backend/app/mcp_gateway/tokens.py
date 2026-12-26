@@ -27,7 +27,7 @@ from app.mcp_gateway.db import now_str
 
 TOKEN_PREFIX = "ue_mcp_"
 DEFAULT_TTL_HOURS = 24 * 30  # 网关令牌给第三方客户端长期挂着用，默认 30 天
-VALID_SCOPES = {"mcp:read", "mcp:write"}
+VALID_SCOPES = {"mcp:read", "mcp:write", "employee:read", "employee:invoke"}
 
 
 class GatewayTokenError(ValueError):
@@ -43,7 +43,7 @@ def _normalize_scopes(scopes: list[str] | None) -> list[str]:
         return ["mcp:read"]
     normalized = [s for s in dict.fromkeys(scopes) if s in VALID_SCOPES]
     if not normalized:
-        raise GatewayTokenError("scopes 必须至少包含 mcp:read 或 mcp:write。")
+        raise GatewayTokenError("请至少选择一项有效的网关权限。")
     return normalized
 
 
@@ -185,6 +185,20 @@ def verify_token(authorization_header: str | None) -> Principal:
     if not scopes:
         raise GatewayTokenError("令牌缺少有效的权限范围。")
     return Principal(row["user_id"], row["tenant_id"], scopes, row["id"])
+
+
+def employee_grant_active(token_id: str, user_id: str, tenant_id: str) -> bool:
+    """平台恢复外部审批时，原接入授权必须仍然有效。"""
+    con = _conn()
+    try:
+        row = con.execute(
+            "SELECT scopes FROM mcp_gateway_tokens WHERE id=? AND user_id=? AND tenant_id=? "
+            "AND revoked_at IS NULL AND expires_at>?",
+            (token_id, user_id, tenant_id, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")),
+        ).fetchone()
+        return bool(row and "employee:invoke" in row["scopes"].split())
+    finally:
+        con.close()
 
 
 def _touch_last_used(token_id: str) -> None:

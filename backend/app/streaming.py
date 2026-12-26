@@ -262,7 +262,7 @@ async def recover_conversations(limit: int | None = None):
     known = set(conversations.all_conv_ids())
 
     for tid in threads:
-        if tid in known:
+        if tid in known or tid.startswith("c_mcp_"):
             continue
         emp = ""
         con = dblayer.connect("checkpoints")
@@ -483,6 +483,9 @@ async def _stream_run(conv_id: str, input_, user_id: str = "default", role: str 
             yield sse({"type": "error", "error_code": "sensitive_word_blocked",
                        "message": f"您的输入包含敏感词（{hit['category'] or '未分类'}），已被安全护栏拦截，请调整后重试"})
             return
+    gateway = conv_id.startswith("c_mcp_")
+    if gateway:
+        role = "user"
     await runtime.ensure_user_memory(user_id, emp_id)
     if role == "admin":
         # admin 无分配时 get_agent 内部回退纯模板；传 user_id 让个人画像同样注入
@@ -492,7 +495,8 @@ async def _stream_run(conv_id: str, input_, user_id: str = "default", role: str 
     else:
         asg = catalog.get_assignment(user_id, emp_id)
         overrides = asg["overrides"] if asg else {}
-        agent, stage_meta = await runtime.get_agent(emp_id, user_id, overrides, model_override=model_override or None)
+        agent, stage_meta = await runtime.get_agent(
+            emp_id, user_id, overrides, model_override=model_override or None, gateway=gateway)
         employee_cfg = catalog.get_employee_config(emp_id) or {}
         admission_model = model_override or overrides.get("model") or employee_cfg.get("model") or "default"
     for st in stage_meta:
@@ -546,6 +550,7 @@ async def _stream_run(conv_id: str, input_, user_id: str = "default", role: str 
     except Exception:
         turn_no = None
     bot_text = ""
+    final_answer = None
 
     # 数据分析专家桥接：把 conv_id 注入工具执行上下文，
     # 让 sql_db_query 工具能按会话隔离地把结构化结果写回缓冲。
@@ -676,6 +681,9 @@ async def _stream_run(conv_id: str, input_, user_id: str = "default", role: str 
                             yield sse({"type": "subagent", "name": sub_name,
                                        "status": "failed" if tool_status == "error" else "completed",
                                        "output": text_of(m)[:2000]})
+                    elif gateway and isinstance(m, AIMessage) and not m.tool_calls:
+                        # 非流式模型可能只在 updates 给出最终消息，不能依赖 token 事件。
+                        final_answer = text_of(m)
                     elif getattr(m, "tool_calls", None):
                         for tc in m.tool_calls:
                             name, args = tc.get("name", ""), tc.get("args", {})
@@ -685,6 +693,8 @@ async def _stream_run(conv_id: str, input_, user_id: str = "default", role: str 
                                 sub_name = args["subagent_type"]
                                 pending_subagents[tc.get("id", "")] = sub_name
                                 yield sse({"type": "subagent", "name": sub_name, "status": "started"})
+        if gateway and final_answer is not None:
+            bot_text = final_answer
         # 助手可将 HTML 看板直接内嵌在回复中。归档为受控 HTML 文件，
         # 让它同时保留对话内预览和产物工作区的下载/共享能力。
         inline_reports = await asyncio.to_thread(
@@ -708,7 +718,8 @@ async def _stream_run(conv_id: str, input_, user_id: str = "default", role: str 
                    "detail_text": "运行已结束"})
         yield sse({"type": "message_end", "message_id": trace_run_id,
                     "run_id": trace_run_id, "employee_id": emp_id,
-                    "conversation_id": conv_id})
+                    "conversation_id": conv_id,
+                    **({"answer": _strip_thinking(bot_text)} if gateway else {})})
         meta = conversations.get(conv_id)
         if (meta and (meta.get("message_count") or 0) <= 1 and bot_text.strip()
                 and not security_policy.enabled(emp_id)):

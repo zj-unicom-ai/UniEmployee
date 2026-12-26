@@ -115,16 +115,17 @@ def invalidate(employee_id: str):
 def invalidate_user(employee_id: str, user_id: str):
     """只丢弃某用户视角的 agent 变体，不动模板路径和其他用户。"""
     key = f"{employee_id}|{user_id}"
-    _agents.pop(key, None)
-    _skill_bindings.pop(key, None)
-    _mcp_clients.pop(key, None)
+    for variant in (key, key + "|gateway"):
+        _agents.pop(variant, None)
+        _skill_bindings.pop(variant, None)
+        _mcp_clients.pop(variant, None)
 
 
 async def invalidate_user_runtime(employee_id: str, user_id: str):
     """Drop all cached model variants for one employee/user pair and close MCP."""
     prefix = f"{employee_id}|{user_id}"
     async with _lock:
-        keys = [k for k in _agents if k == prefix or k.startswith(prefix + "|m:")]
+        keys = [k for k in _agents if k in (prefix, prefix + "|gateway") or k.startswith(prefix + "|m:")]
         clients = []
         for key in keys:
             _agents.pop(key, None)
@@ -140,7 +141,7 @@ def invalidate_user_agents(user_id: str):
     """丢弃某用户的全部 agent 变体（个人画像等用户级上下文变更后调用）。"""
     suffix = f"|{user_id}"
     for k in list(_agents.keys()):
-        if k.endswith(suffix):
+        if k.endswith((suffix, suffix + "|gateway")):
             _agents.pop(k, None)
             _skill_bindings.pop(k, None)
             _mcp_clients.pop(k, None)
@@ -339,7 +340,7 @@ async def resume_refund(inner_thread: str, approved: bool) -> str:
 
 async def get_agent(employee_id: str, user_id: str | None = None,
                      overrides: dict | None = None,
-                     model_override: str | None = None):
+                     model_override: str | None = None, *, gateway: bool = False):
     """按员工懒编译 + 进程内缓存。
 
     - 管理员 / 模板路径：user_id=None → 缓存键为 emp_id，用纯模板配置。
@@ -359,6 +360,10 @@ async def get_agent(employee_id: str, user_id: str | None = None,
             cfg = catalog.get_employee_config(employee_id)
         if not cfg:
             raise KeyError(f"未知员工：{employee_id}")
+        if gateway:
+            if not user_id or model_override:
+                raise ValueError("外部调用必须使用本人身份和员工预设模型")
+            key += "|gateway"
         if model_override:
             key = f"{key}|m:{model_override}"
         # 编译前先同步当前有效技能到 Store，让技能成为运行时资源，
@@ -368,6 +373,10 @@ async def get_agent(employee_id: str, user_id: str | None = None,
         await sync_sops_to_store(employee_id, user_id)
         from app.skill_runtime import binding_signature
         signature = binding_signature(employee_id, user_id)
+        if gateway:
+            # 授权和护栏变更后不复用旧的外部工具集合。
+            from app import guard
+            signature = (signature, cfg, guard.get_settings())
         if key in _skill_bindings and _skill_bindings[key] != signature:
             _agents.pop(key, None)
             old_client = _mcp_clients.pop(key, None)
@@ -376,7 +385,7 @@ async def get_agent(employee_id: str, user_id: str | None = None,
         if key not in _agents:
             agent, stage_meta, mcp_client = await compile_agent(
                 build_spec(cfg, model_override=model_override),
-                _checkpointer, _store, user_id=user_id)
+                _checkpointer, _store, user_id=user_id, gateway=gateway)
             _agents[key] = (agent, stage_meta)
             _skill_bindings[key] = signature
             _mcp_clients[key] = mcp_client

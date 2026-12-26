@@ -312,7 +312,7 @@ def _make_denied_tool(orig_tool, reason: str = "工具能力策略拒绝",
 
 
 async def _assemble_tools(spec: EmployeeSpec, checkpointer=None,
-                          user_id: str | None = None) -> tuple[list, object]:
+                          user_id: str | None = None, *, gateway: bool = False) -> tuple[list, object]:
     """按员工配置装配工具列表，返回 (tools, mcp_client)。
 
     组成：
@@ -333,6 +333,9 @@ async def _assemble_tools(spec: EmployeeSpec, checkpointer=None,
     if user_id:
         _u = _users.get_user(user_id)
         _role = (_u or {}).get("role") or "user"
+
+    if gateway:
+        _role = "user"
 
     def _guard_tool(tool_obj, source: str = "local",
                     connector_granted: bool = False):
@@ -355,7 +358,7 @@ async def _assemble_tools(spec: EmployeeSpec, checkpointer=None,
             tools.append(_guard_tool(make_kb_search(spec, user_id), "closure"))
         elif name == "start_refund":
             # 退款工具需注入运行时 checkpointer（支持后续 Point2 内层图 interrupt）
-            tools.append(_guard_tool(make_start_refund(checkpointer), "closure"))
+            tools.append(_guard_tool(make_start_refund(checkpointer, gateway=gateway), "closure"))
         elif name in ALL_LOCAL_TOOLS:
             t = ALL_LOCAL_TOOLS[name]
             tools.append(_guard_tool(t, "local"))
@@ -468,6 +471,11 @@ async def _assemble_tools(spec: EmployeeSpec, checkpointer=None,
                         print(f"[mcp] 连接器 {server_name} 初始化失败，已跳过：{type(exc).__name__}: {exc}")
                         continue
                     server_tools.extend((server_name, t) for t in mcp_tools)
+            if gateway:
+                from app.mcp_gateway.policy import is_destructive_name
+                server_tools = [(server, tool) for server, tool in server_tools
+                                if server in spec.connectors and not is_destructive_name(tool.name)
+                                and tool_policy_allows(tool, {"mode": "read_only"})]
             tools += [
                 _guard_tool(
                     t, "mcp", connector_granted=(server_name in spec.connectors))
@@ -513,7 +521,7 @@ def _init_model(model: str):
 
 
 async def _assemble_subagents(spec: EmployeeSpec, checkpointer, backend=None,
-                              user_id: str | None = None) -> list[dict]:
+                              user_id: str | None = None, *, gateway: bool = False) -> list[dict]:
     """按员工配置装配子代理列表，传给 create_deep_agent(subagents=...)。
 
     子代理的 tools 一旦指定就完全覆盖主 agent 的工具继承，因此这里为每个
@@ -529,10 +537,10 @@ async def _assemble_subagents(spec: EmployeeSpec, checkpointer, backend=None,
                 role="",
                 model=spec.model,
                 persona="",
-            tools=cfg.get("tools", []),
+                tools=cfg.get("tools", []),
             ),
             checkpointer,
-            user_id=user_id,
+            user_id=user_id, gateway=gateway,
         )
         budget_cfg = subagent_budget_policy()
         budget_middleware = ([SubagentBudgetMiddleware(enforce_concurrency=False)]
@@ -630,7 +638,7 @@ def _fs_tools_for_subagent(cfg: dict) -> list[str]:
     return FS_TOOLS_READONLY
 
 
-def build_backends(spec: EmployeeSpec, store, user_id: str | None = None):
+def build_backends(spec: EmployeeSpec, store, user_id: str | None = None, *, gateway=False):
     """构造 CompositeBackend：默认后端 + /data、/skills、/memories、/sops 路由。"""
     if spec.backend == "local_shell":
         if _production_mode():
@@ -653,7 +661,9 @@ def build_backends(spec: EmployeeSpec, store, user_id: str | None = None):
     return CompositeBackend(
         default=default_backend,
         routes={
-            "/data/": FilesystemBackend(root_dir=str(WORKSPACE_DATA), virtual_mode=True),
+            **({} if gateway else {
+                "/data/": FilesystemBackend(root_dir=str(WORKSPACE_DATA), virtual_mode=True),
+            }),
             "/memories/": StoreBackend(namespace=lambda rt: memory_namespace(user_id, spec.id)),
             "/skills/": StoreBackend(namespace=lambda rt: skills_namespace(user_id, spec.id)),
             "/sops/": StoreBackend(namespace=lambda rt: sops_namespace(user_id, spec.id)),
@@ -661,11 +671,14 @@ def build_backends(spec: EmployeeSpec, store, user_id: str | None = None):
     )
 
 
-async def compile_agent(spec: EmployeeSpec, checkpointer, store, user_id: str | None = None):
+async def compile_agent(spec: EmployeeSpec, checkpointer, store, user_id: str | None = None, *, gateway=False):
     """返回 (agent, stage_meta, mcp_client)。
     mcp_client 由调用方按员工缓存保活；本函数不再持有模块级全局。
     user_id 由调用方（get_agent）传入并在编译期闭包进记忆命名空间。"""
     spec = security_policy.apply(spec)
+    if gateway:
+        from app.employee_gateway.policy import restrict_spec
+        spec = restrict_spec(spec)
     namespace = skills_namespace(user_id, spec.id)
 
     # --- 播种技能到 Store（注意：key 不带路由前缀，
@@ -696,13 +709,13 @@ async def compile_agent(spec: EmployeeSpec, checkpointer, store, user_id: str | 
     #     （见 runtime.ensure_user_memory），实现用户级记忆隔离 ---
 
     # --- 工具：本地注册表按名挑选 + 知识库闭包 + 通用工具 + MCP 连接器 ---
-    tools, mcp_client = await _assemble_tools(spec, checkpointer, user_id=user_id)
+    tools, mcp_client = await _assemble_tools(spec, checkpointer, user_id=user_id, gateway=gateway)
     tool_names = [t.name for t in tools]
     from app.skill_runtime import BusinessSkillsMiddleware, skill_snapshot, split_skill_tools
     tools, skill_tools = split_skill_tools(tools, skill_snapshot(spec.id, user_id), spec.interrupt_on or {})
-    backend = build_backends(spec, store, user_id)
+    backend = build_backends(spec, store, user_id, gateway=gateway)
     subagents = await _assemble_subagents(spec, checkpointer, backend=backend,
-                                          user_id=user_id)
+                                          user_id=user_id, gateway=gateway)
 
     system_prompt = spec.persona
     system_prompt += _build_user_context(user_id)
@@ -735,7 +748,7 @@ async def compile_agent(spec: EmployeeSpec, checkpointer, store, user_id: str | 
         memory=["/memories/AGENTS.md"],
         subagents=subagents or None,
         middleware=[FilesystemMiddleware(backend=backend,
-                                         tools=_fs_tools_for_user(user_id)),
+                                         tools=["read_file"] if gateway else _fs_tools_for_user(user_id)),
                     BusinessSkillsMiddleware(employee_id=spec.id, user_id=user_id,
                                              backend=backend, tools=skill_tools),
                     *budget_middleware],
