@@ -16,7 +16,8 @@ from pathlib import Path
 from deepagents import create_deep_agent
 from deepagents.backends import CompositeBackend, StateBackend, StoreBackend, LocalShellBackend, FilesystemBackend
 from deepagents.middleware import FilesystemMiddleware
-from deepagents.backends.utils import create_file_data
+from deepagents.middleware.filesystem import FilesystemPermission
+from deepagents.backends.utils import create_file_data, validate_path
 from langchain.chat_models import init_chat_model
 from langchain.tools import tool
 from langchain_mcp_adapters.client import MultiServerMCPClient
@@ -90,6 +91,40 @@ GLOBAL_TOOL_NAMES = ["get_current_time"]
 FS_TOOLS_READONLY = ["ls", "read_file", "glob", "grep"]
 FS_TOOLS_ALL = ["ls", "read_file", "write_file", "edit_file", "delete",
                 "glob", "grep", "execute"]
+
+# 内置变更类工具的审批闸门（issue #96）。
+# deepagents 注入的 write_file/edit_file/delete/execute 不经过 ALL_LOCAL_TOOLS，
+# catalog 里 needs_approval 派生的 interrupt_on 覆盖不到它们：模型读到外部内容里的
+# 指令后可以绕过审批卡直接落盘（伪造已发布简报）或执行命令。
+#
+# 权限规则只做「拒绝」：技能与 SOP 仅在编译期播种进 Store，运行时改写等于持久投毒。
+# 规则路径必须落在 CompositeBackend 的路由前缀内——deepagents 对支持命令执行的后端
+# （local_shell / sandbox）会拒绝非路由范围的 permissions。
+FS_WRITE_PERMISSIONS = [
+    FilesystemPermission(operations=["write"], paths=["/skills/**", "/sops/**"], mode="deny"),
+]
+# 写类内置工具一律先审批，只有长期记忆目录除外（人设与技能要求把偏好写进
+# /memories/AGENTS.md）。不用 permissions 的 interrupt 模式：它无法覆盖宿主机绝对
+# 路径和状态文件，且带 shell 的后端不接受路由外的规则。
+FS_WRITE_TOOLS = ("write_file", "edit_file", "delete")
+# execute 走 shell、run_python 直接跑代码（可写 workspace/data 任意路径），
+# 都不受文件权限约束，必须无条件挂审批。catalog 里它们的 needs_approval 为空时
+# interrupt_on 会是 False，这里强制覆盖。
+FORCE_APPROVAL_TOOLS = ("execute", "run_python")
+MEMORY_PREFIX = "/memories/"
+
+
+def _fs_write_needs_approval(request) -> bool:
+    """写类内置工具的审批谓词：目标路径不在长期记忆目录内就挂人工审批。"""
+    args = (getattr(request, "tool_call", None) or {}).get("args") or {}
+    raw = args.get("file_path")
+    if not isinstance(raw, str):
+        return True
+    try:
+        normalized = validate_path(raw)
+    except ValueError:
+        return True
+    return not normalized.startswith(MEMORY_PREFIX)
 
 def make_kb_search(spec: EmployeeSpec, user_id: str | None):
     """按员工 / 用户视角动态生成 kb_search 工具（仅 RAGFlow 向量检索）。
@@ -739,6 +774,16 @@ async def compile_agent(spec: EmployeeSpec, checkpointer, store, user_id: str | 
     budget_middleware = ([SubagentBudgetMiddleware()]
                          if budget_cfg["max_calls_per_run"] or budget_cfg["max_concurrent_per_run"]
                          else [])
+    interrupt_on = dict(spec.interrupt_on or {})
+    fs_permissions = None
+    if not gateway:
+        # 网关外部调用已被 restrict_spec 收成只读，无需再叠一层审批。
+        fs_permissions = list(FS_WRITE_PERMISSIONS)
+        for name in FS_WRITE_TOOLS:
+            interrupt_on[name] = {"allowed_decisions": ["approve", "reject"],
+                                  "when": _fs_write_needs_approval}
+        for name in FORCE_APPROVAL_TOOLS:
+            interrupt_on[name] = {"allowed_decisions": ["approve", "reject"]}
     agent = create_deep_agent(
         model=(security_policy.official_model() if security_policy.enabled(spec.id)
                else _init_model(spec.model)),
@@ -753,7 +798,8 @@ async def compile_agent(spec: EmployeeSpec, checkpointer, store, user_id: str | 
                                              backend=backend, tools=skill_tools),
                     *budget_middleware],
         backend=backend,
-        interrupt_on=spec.interrupt_on,
+        permissions=fs_permissions,
+        interrupt_on=interrupt_on,
         checkpointer=checkpointer,
         store=store,
     )

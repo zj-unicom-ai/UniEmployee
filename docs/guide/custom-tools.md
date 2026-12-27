@@ -76,7 +76,7 @@ conv_id  = (cfg.get("configurable") or {}).get("thread_id")  # 会话 id
 1. 文件写到 `app.paths.WORKSPACE_DATA`（即 `workspace/data/`）**按用户隔离的子目录**：`WORKSPACE_DATA / user_id / <业务目录>/`；
 2. 在 `streaming.py` 的产物探测工具列表（`write_file/execute/edit_file/run_python/publish_briefing`）加上你的工具名——流会自动 diff 出新增文件、推 `file` 事件并落库 `conversation_files`，前端渲染成可下载卡片，历史会话恢复同样可见。
 
-注意 `backend=state` 的员工**没有** `write_file`，写盘只能由工具函数本身完成（工具跑在服务端，与员工后端无关）。
+注意 `backend=state` 的员工，普通用户只有只读文件工具；管理员仍有 `write_file`/`edit_file`，但除长期记忆目录 `/memories/` 外的写操作一律先挂人工审批（写 `/skills/`、`/sops/` 直接拒绝）。需要无审批写盘时，把落盘逻辑放进工具函数本身（工具跑在服务端，与员工后端无关）。
 
 ## 老库补缺（backfill）
 
