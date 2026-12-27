@@ -29,6 +29,8 @@
 | `subagents` / `subagent_policy` | — | 内联子代理配置与委派策略（追加进 system_prompt） |
 | `interrupt_on` | — | 人工审批策略；**一般留空 `{}`**——配置了 `needs_approval` 的工具会自动推导 |
 
+**内置变更类工具始终需审批**：`write_file`、`edit_file`、`delete`、`execute`、`run_python` 不经过工具表，无论 `interrupt_on` 怎么配都会先挂人工审批卡（写 `/memories/` 除外，写 `/skills/`、`/sops/` 直接拒绝）。管理员在 `local_shell`/`sandbox` 员工上每步写盘和执行命令都要确认；不需要这些能力的员工选 `state`，普通用户就只有只读工具。
+
 **backend 选型决策**：
 
 - 默认 `state`：产出走对话内输出（如小察的 HTML 看板）、不需要跑代码 → 选它，最小攻击面；
