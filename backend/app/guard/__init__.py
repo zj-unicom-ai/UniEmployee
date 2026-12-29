@@ -52,7 +52,12 @@ def set_setting(key: str, value: str):
 
 
 def get_settings() -> dict:
-    return {k: get_setting(k, v) for k, v in DEFAULTS.items()}
+    con = _conn()
+    try:
+        values = {r["key"]: r["value"] for r in con.execute("SELECT key,value FROM guard_settings")}
+        return {k: values.get(k) or v for k, v in DEFAULTS.items()}
+    finally:
+        con.close()
 
 
 # ---- 敏感词 ----

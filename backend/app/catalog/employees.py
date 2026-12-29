@@ -37,13 +37,13 @@ def _config_from_ids(emp_row: dict, skills: list, tools: list, kbs: list,
                           (sid,)).fetchone()
         if row and row["dir"]:
             skill_dirs[sid] = row["dir"]
-    kb_ragflow_datasets = {}
+    kb_weknora_ids = {}
     for kb in kbs:
         kb_row = cur.execute(
-            "SELECT ragflow_dataset_id FROM knowledge_bases WHERE id=? AND deleted_at IS NULL",
+            "SELECT weknora_kb_id FROM knowledge_bases WHERE id=? AND deleted_at IS NULL",
             (kb,)).fetchone()
-        if kb_row and kb_row["ragflow_dataset_id"]:
-            kb_ragflow_datasets[kb] = kb_row["ragflow_dataset_id"]
+        if kb_row and kb_row["weknora_kb_id"]:
+            kb_weknora_ids[kb] = kb_row["weknora_kb_id"]
     sop_text = ""
     for sid in sops:
         s = cur.execute("SELECT content FROM sops WHERE id=? AND deleted_at IS NULL",
@@ -68,7 +68,7 @@ def _config_from_ids(emp_row: dict, skills: list, tools: list, kbs: list,
         "quick_prompts": quick_prompts if isinstance(quick_prompts, list) else [],
         "skills": skills, "tools": tools, "kbs": kbs, "sops": sops, "connectors": cons,
         "sop_text": sop_text, "mcp_servers": mcp_servers,
-        "skill_dirs": skill_dirs, "kb_ragflow_datasets": kb_ragflow_datasets,
+        "skill_dirs": skill_dirs, "kb_weknora_ids": kb_weknora_ids,
     }
 
 
@@ -86,6 +86,8 @@ def _set_links(cur, emp_id: str, data: dict):
     for table, key in (("employee_skills", "skills"), ("employee_tools", "tools"),
                        ("employee_kbs", "kbs"), ("employee_sops", "sops"),
                        ("employee_connectors", "connectors")):
+        if key not in data:
+            continue
         cur.execute(f"DELETE FROM {table} WHERE employee_id=?", (emp_id,))
         for v in data.get(key, []):
             cur.execute(f"INSERT OR IGNORE INTO {table} VALUES(?,?)", (emp_id, v))
@@ -205,7 +207,7 @@ def catalog() -> dict:
                   for t in allrows("tools")],
         "knowledge_bases": [
             {"id": k["id"], "name": k["name"], "description": k["description"],
-             "ragflow_dataset_id": k["ragflow_dataset_id"] or ""}
+             "weknora_kb_id": k["weknora_kb_id"] or ""}
             for k in allrows("knowledge_bases")
         ],
         "sops": [{"id": s["id"], "name": s["name"], "description": s["description"],
@@ -264,18 +266,10 @@ def update_employee(emp_id: str, data: dict) -> bool:
     if not row:
         con.close()
         return False
-    # 现有关联（payload 未提供的资源类型沿用）
-    def _links(col, table):
-        return [x[0] for x in cur.execute(
-            f"SELECT {col} FROM {table} WHERE employee_id=?", (emp_id,))]
-    existing = {
-        "skills": _links("skill_id", "employee_skills"),
-        "tools": _links("tool_id", "employee_tools"),
-        "kbs": _links("kb_id", "employee_kbs"),
-        "sops": _links("sop_id", "employee_sops"),
-        "connectors": _links("connector_id", "employee_connectors"),
-    }
-    tools = data.get("tools", existing["tools"])
+    tools = data.get("tools")
+    if tools is None:
+        tools = [x[0] for x in cur.execute(
+            "SELECT tool_id FROM employee_tools WHERE employee_id=?", (emp_id,))]
     interrupt_on = _build_interrupt_on(tools)
     subagents = data.get("subagents")
     if subagents is None:
@@ -293,8 +287,7 @@ def update_employee(emp_id: str, data: dict) -> bool:
          json.dumps(subagents, ensure_ascii=False),
          subagent_policy,
          time.strftime("%Y-%m-%d %H:%M:%S"), emp_id))
-    merged = {key: data.get(key, existing[key]) for key in existing}
-    _set_links(cur, emp_id, merged)
+    _set_links(cur, emp_id, data)
     con.commit()
     con.close()
     return True

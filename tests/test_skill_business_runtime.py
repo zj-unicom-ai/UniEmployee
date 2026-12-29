@@ -249,3 +249,41 @@ def test_content_hot_reload_keeps_graph_but_binding_change_recompiles_variant(tm
         assert runtime._agents["emp|u1|m:model-b"][0] is other
         assert len(runtime._retired_mcp_clients) == 1
     asyncio.run(run())
+
+
+def test_invalidation_covers_model_overrides_and_gateway(monkeypatch):
+    keys = ["emp|u1", "emp|u1|gateway", "emp|u1|m:x", "emp|u10|m:x", "other|u1|m:y"]
+    for attr in ("_agents", "_skill_bindings", "_mcp_clients"):
+        monkeypatch.setattr(runtime, attr, {key: object() for key in keys})
+    monkeypatch.setattr(runtime, "_retired_mcp_clients", [])
+    runtime.invalidate_user("emp", "u1")
+    assert set(runtime._agents) == set(keys[3:])
+    runtime.invalidate_user_agents("u1")
+    assert list(runtime._agents) == list(runtime._mcp_clients) == ["emp|u10|m:x"]
+    assert len(runtime._retired_mcp_clients) == 4
+
+
+def test_cache_refreshes_on_guard_and_tool_changes_only(monkeypatch):
+    from app import guard
+    cfg = {"id": "emp", "name": "测试", "persona": "测试", "model": "test", "tools": []}
+    monkeypatch.setattr(runtime.catalog, "get_employee_config", lambda *args: dict(cfg))
+    monkeypatch.setattr(runtime, "_store", None)
+    for name in ("_agents", "_skill_bindings", "_mcp_clients"):
+        monkeypatch.setattr(runtime, name, {})
+
+    async def compile_agent(*args, **kwargs):
+        return object(), [], None
+
+    monkeypatch.setattr(runtime, "compile_agent", compile_agent)
+
+    async def run():
+        first, _ = await runtime.get_agent("emp")
+        cfg["kb_weknora_ids"] = {"alias": "remote"}
+        assert (await runtime.get_agent("emp"))[0] is first
+        cfg["tools"] = ["kb_search"]
+        second, _ = await runtime.get_agent("emp")
+        assert second is not first
+        guard.set_setting("tool_denylist", "kb_search")
+        assert (await runtime.get_agent("emp"))[0] is not second
+
+    asyncio.run(run())

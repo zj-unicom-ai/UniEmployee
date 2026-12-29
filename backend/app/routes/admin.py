@@ -1,5 +1,6 @@
 """管理后台路由：员工/技能/工具/知识库/SOP/连接器/用户/组织 CRUD + 分配管理。"""
 
+import asyncio
 import io
 import json
 import os
@@ -158,11 +159,20 @@ async def admin_update_employee_quick_prompts(emp_id: str, body: dict, request: 
     return {"employee_id": emp_id, "prompts": after.get("quick_prompts", [])}
 
 
+async def _ensure_kbs(ids):
+    if not isinstance(ids, list) or any(not isinstance(i, str) or not i for i in ids):
+        raise HTTPException(400, "知识库绑定必须为 ID 列表")
+    missing = [i for i in ids if not catalog.get_kb(i)]
+    if missing:
+        await asyncio.to_thread(catalog.backfill_weknora_knowledge_bases)
+        if any(not catalog.get_kb(i) for i in missing):
+            raise HTTPException(400, "知识库未同步或已删除，请刷新后重新选择")
+
+
 @router.post("/employees")
 async def admin_create_employee(body: dict, request: Request,
                                 admin: dict = Depends(auth.require_admin)):
-    if body.get("kbs"):
-        catalog.backfill_ragflow_knowledge_bases()
+    await _ensure_kbs(body.get("kbs", []))
     emp_id = catalog.create_employee(body)
     runtime.invalidate(emp_id)
     # after 取落库后的完整配置（而非请求体），保证与 before 同口径可对比
@@ -175,12 +185,12 @@ async def admin_create_employee(body: dict, request: Request,
 async def admin_update_employee(emp_id: str, body: dict, request: Request,
                                 admin: dict = Depends(auth.require_admin)):
     before = catalog.get_full_employee(emp_id)
-    if body.get("kbs"):
-        catalog.backfill_ragflow_knowledge_bases()
+    await _ensure_kbs(body.get("kbs", []))
     ok = catalog.update_employee(emp_id, body)
     if not ok:
         return {"error": "员工不存在"}
-    runtime.invalidate(emp_id)
+    if set(body) - {"kbs"}:
+        runtime.invalidate(emp_id)
     audit.log("update", "employee", emp_id, admin, request,
               before=before, after=catalog.get_full_employee(emp_id))
     return {"id": emp_id}
@@ -341,26 +351,36 @@ async def edit_tool(tool_id: str, body: dict, request: Request,
     return {"ok": True, "invalidated": affected}
 
 
+def _weknora_mapping(body: dict) -> str | None:
+    from app.connectors.weknora_client import allowed_ids
+    if "weknora_kb_id" not in body:
+        return None
+    value = body["weknora_kb_id"] or ""
+    if not isinstance(value, str) or (value and value not in allowed_ids()):
+        raise HTTPException(400, "请选择白名单内的 WeKnora 知识库")
+    return value
+
+
 @router.post("/knowledge-bases")
 async def create_kb(body: dict, request: Request,
                     admin: dict = Depends(auth.require_admin)):
     kid = body.get("id") or ("kb_" + time.strftime("%Y%m%d%H%M%S") + uuid.uuid4().hex[:6])
     catalog.create_kb(kid, body.get("name", kid), body.get("description", ""),
-                      body.get("ragflow_dataset_id", ""))
+                      _weknora_mapping(body) or "")
     audit.log("create", "kb", kid, admin, request, after=catalog.get_kb(kid))
     return {"id": kid}
 
 
-@router.get("/ragflow/datasets")
-async def admin_ragflow_datasets():
-    from app.connectors import ragflow_client
-    if not ragflow_client.is_ragflow_configured():
-        return {"datasets": [], "configured": False, "error": "RAGFLOW_API_KEY 未配置"}
+@router.get("/weknora/datasets")
+def admin_weknora_datasets():
+    from app.connectors import weknora_client
+    if not weknora_client.is_weknora_configured():
+        return {"datasets": [], "configured": False, "error": "请配置 WeKnora MCP 地址、令牌和知识库白名单"}
     try:
-        return {"datasets": ragflow_client.list_datasets(), "configured": True}
+        return {"datasets": weknora_client.list_datasets(), "configured": True}
     except Exception as e:
         return {"datasets": [], "configured": True,
-                "error": f"{type(e).__name__}: {e}"}
+                "error": f"WeKnora 连接失败（{type(e).__name__}）"}
 
 
 @router.put("/knowledge-bases/{kb_id}")
@@ -368,10 +388,7 @@ async def edit_kb(kb_id: str, body: dict, request: Request,
                   admin: dict = Depends(auth.require_admin)):
     before = catalog.get_kb(kb_id)
     ok = catalog.update_kb(kb_id, body.get("name", ""), body.get("description", ""),
-                           body.get("ragflow_dataset_id"))  # 缺省 None=保留原值
-    if ok:
-        for e in catalog.employees_using_kb(kb_id):
-            runtime.invalidate(e)
+                           _weknora_mapping(body))
     audit.log("update", "kb", kb_id, admin, request,
               before=before, after=catalog.get_kb(kb_id) if ok else None)
     return {"ok": ok}
@@ -382,10 +399,8 @@ async def del_kb(kb_id: str, request: Request,
                  admin: dict = Depends(auth.require_admin)):
     before = catalog.get_kb(kb_id)
     affected = catalog.delete_kb(kb_id)
-    for e in affected:
-        runtime.invalidate(e)
     audit.log("delete", "kb", kb_id, admin, request, before=before)
-    return {"ok": True, "invalidated": affected}
+    return {"ok": True, "invalidated": [], "affected_employees": affected}
 
 
 @router.post("/sops")

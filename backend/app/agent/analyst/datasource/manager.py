@@ -724,11 +724,11 @@ ANALYST_EMP_ID = "xiaoshu"
 
 
 def list_employee_kbs(emp_id: str) -> list[dict]:
-    """列出员工已绑定的知识库（含 ragflow_dataset_id）。"""
+    """列出员工已绑定的知识库（含 weknora_kb_id）。"""
     con = _catalog_conn()
     try:
         rows = con.execute(
-            "SELECT kb.id, kb.name, kb.description, kb.ragflow_dataset_id "
+            "SELECT kb.id, kb.name, kb.description, kb.weknora_kb_id "
             "FROM employee_kbs ek JOIN knowledge_bases kb ON ek.kb_id = kb.id "
             "WHERE ek.employee_id=? AND kb.deleted_at IS NULL "
             "ORDER BY kb.name",
@@ -774,7 +774,7 @@ def list_all_kbs() -> list[dict]:
     con = _catalog_conn()
     try:
         rows = con.execute(
-            "SELECT id, name, description, ragflow_dataset_id "
+            "SELECT id, name, description, weknora_kb_id "
             "FROM knowledge_bases WHERE deleted_at IS NULL ORDER BY name"
         ).fetchall()
         return [dict(r) for r in rows]
@@ -869,13 +869,13 @@ def list_all_data_sources(emp_id: str = ANALYST_EMP_ID,
 
     返回统一格式：
       [{"id": "ds:xxx", "name": "销售库", "kind": "database", "db_type": "mysql", "enabled": 1},
-       {"id": "kb:yyy", "name": "产品FAQ", "kind": "knowledge_base", "ragflow_dataset_id": "..."},
+       {"id": "kb:yyy", "name": "产品FAQ", "kind": "knowledge_base", "weknora_kb_id": "..."},
        {"id": "conn:zzz", "name": "CRM连接器", "kind": "connector"}]
 
     id 加 kind 前缀避免冲突；前端选择后原样回传，后端按前缀解析。
 
     可见范围：数据库数据源普通用户可见自己创建的 + 公共数据源（is_public=1），
-    管理员全部；知识库/连接器为员工绑定级共享资源，凡有 xiaoshu 使用权限者均可见。
+    管理员全部。知识库按当前用户有效绑定与 WeKnora 白名单展示，连接器按员工绑定展示。
     """
     result = []
 
@@ -892,13 +892,23 @@ def list_all_data_sources(emp_id: str = ANALYST_EMP_ID,
             "is_public": ds.get("is_public", 0),
         })
 
-    # 2. 员工绑定的知识库
-    for kb in list_employee_kbs(emp_id):
+    # 2. 与实际检索使用相同的用户范围，过滤旧库和已撤销的绑定。
+    from app import catalog
+    from app.connectors import weknora_client
+    cfg = (catalog.get_effective_config(user_id, emp_id) if user_id
+           else catalog.get_employee_config(emp_id)) or {}
+    allowed = weknora_client.allowed_ids()
+    for kb_id, remote_id in cfg.get("kb_weknora_ids", {}).items():
+        if remote_id not in allowed:
+            continue
+        kb = catalog.get_kb(kb_id)
+        if not kb:
+            continue
         result.append({
             "id": f"kb:{kb['id']}",
             "name": kb["name"],
             "kind": "knowledge_base",
-            "ragflow_dataset_id": kb.get("ragflow_dataset_id", ""),
+            "weknora_kb_id": kb.get("weknora_kb_id", ""),
             "description": kb.get("description", ""),
         })
 

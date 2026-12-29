@@ -54,8 +54,8 @@ from .resources import (
 # seeds
 from .seeds import (
     seed_if_empty, backfill_connectors, backfill_subagents_if_empty,
-    backfill_ragflow_knowledge_bases,
-    backfill_employee_kb_assignments, backfill_ontology_tools,
+    backfill_weknora_knowledge_bases,
+    backfill_ontology_tools,
     backfill_employees_if_missing, backfill_analyst_sql_tools,
     backfill_xiaoshu_skills, backfill_hrbp_skills, backfill_netops_upgrade,
     backfill_sandbox_backend, backfill_workspace_paths,
@@ -99,8 +99,8 @@ __all__ = [
     "list_connector_user_assignments", "replace_connector_user_assignments",
     # seeds
     "seed_if_empty", "backfill_connectors", "backfill_subagents_if_empty",
-    "backfill_ragflow_knowledge_bases",
-    "backfill_employee_kb_assignments", "backfill_ontology_tools",
+    "backfill_weknora_knowledge_bases",
+    "backfill_ontology_tools",
     "backfill_employees_if_missing", "backfill_analyst_sql_tools",
     "backfill_xiaoshu_skills", "backfill_hrbp_skills", "backfill_netops_upgrade",
     "backfill_sandbox_backend", "backfill_workspace_paths",

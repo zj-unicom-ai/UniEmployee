@@ -262,45 +262,44 @@ def test_backfill_ontology_tools_adds_path_and_scenario_tools():
     catalog.backfill_ontology_tools()
 
 
-# ---- 知识库（RAGFlow 映射） ----
+# ---- 知识库（WeKnora 映射） ----
 
-def test_kb_crud_only_tracks_ragflow_dataset_mapping():
-    catalog.create_kb("kb1", "库1", "说明", ragflow_dataset_id="ds-001")
+def test_kb_crud_only_tracks_weknora_dataset_mapping():
+    catalog.create_kb("kb1", "库1", "说明", weknora_kb_id="ds-001")
     kb = catalog.get_kb("kb1")
     assert kb["name"] == "库1"
-    assert kb["ragflow_dataset_id"] == "ds-001"
+    assert kb["weknora_kb_id"] == "ds-001"
     assert catalog.update_kb("kb1", "库改", "说明2", "ds-002")
-    assert catalog.get_kb("kb1")["ragflow_dataset_id"] == "ds-002"
+    assert catalog.get_kb("kb1")["weknora_kb_id"] == "ds-002"
     catalog.delete_kb("kb1")
     assert catalog.get_kb("kb1") is None
 
 
-def test_kb_ragflow_dataset_mapping_in_employee_config():
-    catalog.create_kb("kb_rf", "RAGFlow 库", "说明", ragflow_dataset_id="ds-001")
+def test_kb_weknora_dataset_mapping_in_employee_config():
+    catalog.create_kb("kb_rf", "WeKnora 库", "说明", weknora_kb_id="ds-001")
     catalog.create_employee({
         "id": "emp_rf", "name": "RF", "kbs": ["kb_rf"],
         "tools": [], "skills": [], "sops": [], "connectors": [],
     })
     cfg = catalog.get_employee_config("emp_rf")
-    assert cfg["kb_ragflow_datasets"] == {"kb_rf": "ds-001"}
+    assert cfg["kb_weknora_ids"] == {"kb_rf": "ds-001"}
 
-    assert catalog.update_kb("kb_rf", "RAGFlow 库", "说明", "ds-002")
-    assert catalog.get_kb("kb_rf")["ragflow_dataset_id"] == "ds-002"
+    assert catalog.update_kb("kb_rf", "WeKnora 库", "说明", "ds-002")
+    assert catalog.get_kb("kb_rf")["weknora_kb_id"] == "ds-002"
 
 
-def test_backfill_employee_kb_assignments_binds_by_dataset_name():
-    """内置员工按数据集名称补绑 RAGFlow 知识库，重复执行不重复插入。"""
-    catalog.create_kb("ds-cust", "客户档案", "", ragflow_dataset_id="ds-cust")
-    catalog.create_kb("ds-prod", "产品知识库", "", ragflow_dataset_id="ds-prod")
-    catalog.create_employee({"id": "xiaoxiao", "name": "客户经理", "kbs": []})
-
-    catalog.backfill_employee_kb_assignments()
-    cfg = catalog.get_employee_config("xiaoxiao")
-    assert cfg["kb_ragflow_datasets"] == {"ds-cust": "ds-cust", "ds-prod": "ds-prod"}
-
-    catalog.backfill_employee_kb_assignments()
-    cfg2 = catalog.get_employee_config("xiaoxiao")
-    assert set(cfg2["kb_ragflow_datasets"]) == {"ds-cust", "ds-prod"}
+def test_weknora_sync_preserves_manual_assignments(monkeypatch):
+    from app.connectors import weknora_client as wk
+    monkeypatch.setattr(wk, "is_weknora_configured", lambda: True)
+    monkeypatch.setattr(wk, "list_datasets", lambda: [{"id": "ds", "name": "营销"}])
+    catalog.create_kb("old", "历史库")
+    catalog.create_employee({"id": "xiaoxiao", "name": "客户经理", "kbs": ["old"]})
+    catalog.backfill_weknora_knowledge_bases()
+    assert catalog.get_kb("ds")["weknora_kb_id"] == "ds"
+    catalog.update_kb("ds", "手动别名", "")
+    catalog.backfill_weknora_knowledge_bases()
+    assert catalog.get_kb("ds")["name"] == "手动别名"
+    assert catalog.get_employee_config("xiaoxiao")["kbs"] == ["old"]
 
 
 # ---- SOP ----

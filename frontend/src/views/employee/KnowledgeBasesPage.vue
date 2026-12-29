@@ -1,30 +1,33 @@
-<!-- 员工详情 · 知识库选择页（差异化展示）：RAGFlow 数据集卡片（文档数 / dataset id /
-     描述），点卡片切换选中，独立保存。 -->
+<!-- 员工绑定使用 catalog ID，远端 ID 仅用于映射。 -->
 <template>
   <div class="kb-page">
     <div class="page-head">
       <div>
-        <div class="page-title">知识库 RAGFlow Datasets<span class="count">已选 {{ selectedSet.size }} / {{ items.length }}</span></div>
-        <div class="page-hint">勾选后该员工的 kb_search 只检索所选数据集；不勾选时按 RAGFLOW_DATASET_IDS（或全部数据集）检索。数据集在 RAGFlow 侧维护。</div>
+        <div class="page-title">WeKnora 知识库<span class="count">已选 {{ selectedSet.size }} / {{ items.length }}</span></div>
+        <div class="page-hint">只检索已勾选且已映射的知识库。清空选择后停止检索。</div>
       </div>
       <n-input v-model:value="keyword" size="small" clearable placeholder="搜索…" style="width: 180px" />
     </div>
 
+    <n-alert v-if="warning" type="warning" :show-icon="false">{{ warning }}</n-alert>
+    <n-alert v-if="selectedSet.size && !employee?.tools?.some(t => ['kb_search','query_product_wiki','list_product_catalog'].includes(t))" type="warning">
+      当前员工未配置检索工具，请在工具页启用 kb_search。
+    </n-alert>
     <div v-if="loading" class="page-empty">加载中…</div>
-    <div v-else-if="!filtered.length" class="page-empty">{{ keyword ? '无匹配项' : '暂无可选数据集（检查 RAGFlow 连接）' }}</div>
+    <div v-else-if="!filtered.length" class="page-empty">{{ keyword ? '无匹配项' : '暂无可选数据集（检查 WeKnora 连接）' }}</div>
     <div v-else class="kb-cards">
       <div
         v-for="it in filtered" :key="it.id"
         class="kb-card" :class="{ on: selectedSet.has(it.id) }"
-        @click="toggle(it.id)"
+        @click="(it.weknora_kb_id || selectedSet.has(it.id)) && toggle(it.id)"
       >
         <div class="kb-check">{{ selectedSet.has(it.id) ? '✓' : '' }}</div>
         <div class="kb-body">
           <div class="kb-name">{{ it.name }}</div>
           <div class="kb-desc">{{ it.description || '无描述' }}</div>
           <div class="kb-meta">
-            <span class="doc-count">{{ it.document_count != null ? it.document_count + ' 文档' : '文档数未知' }}</span>
-            <span class="dataset-id">{{ it.ragflow_dataset_id || it.id }}</span>
+            <span class="doc-count">{{ it.state }}</span>
+            <span class="dataset-id">{{ it.weknora_kb_id || it.id }}</span>
           </div>
         </div>
       </div>
@@ -54,6 +57,7 @@ const keyword = ref('')
 const loading = ref(false)
 const saving = ref(false)
 const items = ref([])
+const warning = ref('')
 const selectedSet = ref(new Set())
 
 const initialIds = computed(() => new Set(props.employee?.kbs || []))
@@ -70,7 +74,7 @@ const filtered = computed(() => {
   return items.value.filter(it =>
     (it.name || '').toLowerCase().includes(kw) ||
     (it.description || '').toLowerCase().includes(kw) ||
-    (it.ragflow_dataset_id || '').includes(kw))
+    (it.weknora_kb_id || '').includes(kw))
 })
 
 function toggle(id) {
@@ -83,22 +87,24 @@ function toggle(id) {
 async function load() {
   loading.value = true
   try {
-    const [rfRes, catRes] = await Promise.all([
-      api.get('/admin/ragflow/datasets').catch(() => ({ data: { datasets: [] } })),
+    const [remote, cat] = await Promise.all([
+      api.get('/admin/weknora/datasets').catch(() => ({ data: { error: 'WeKnora 暂不可用' } })),
       api.get('/admin/catalog'),
     ])
-    const datasets = rfRes.data?.datasets || []
-    if (datasets.length) {
-      items.value = datasets.map(d => ({
-        id: d.id, name: d.name || d.id, description: d.description || '',
-        ragflow_dataset_id: d.id, document_count: d.document_count,
-      }))
-    } else {
-      // RAGFlow 不可达时回退到 catalog 已登记的知识库
-      items.value = (catRes.data?.knowledge_bases || [])
-        .filter(kb => kb.ragflow_dataset_id)
-        .map(kb => ({ ...kb, document_count: null }))
+    warning.value = remote.data.error || ''
+    const available = new Map((remote.data.datasets || []).map(d => [d.id, d]))
+    const rows = cat.data.knowledge_bases || []
+    items.value = rows.filter(k => k.weknora_kb_id || initialIds.value.has(k.id)).map(k => ({
+      ...k, state: !k.weknora_kb_id ? '待映射 · 不参与检索' : warning.value ? '连接待核实'
+        : available.has(k.weknora_kb_id) ? '已连接' : '不在可用范围',
+    }))
+    for (const d of available.values()) {
+      if (!rows.some(k => k.weknora_kb_id === d.id || k.id === d.id)) {
+        items.value.push({ ...d, weknora_kb_id: d.id, state: '已连接' })
+      }
     }
+  } catch {
+    warning.value = '无法加载员工知识库配置，请刷新重试。'
   } finally {
     loading.value = false
   }
@@ -114,7 +120,7 @@ async function save() {
     message.success('已保存')
     emit('changed')
   } catch (e) {
-    message.error('保存出错：' + e.message)
+    message.error('保存出错：' + (e.response?.data?.detail || e.message))
   } finally {
     saving.value = false
   }
