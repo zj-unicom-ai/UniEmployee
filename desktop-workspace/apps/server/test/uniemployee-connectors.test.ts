@@ -225,3 +225,58 @@ test("desktop connector bridge speaks MCP Streamable HTTP to the OpenWork engine
     await client.close();
   }
 });
+
+test("employee bridge renews per call, limits discovery and never forwards platform credentials", async () => {
+  let refreshes = 0;
+  const invoked: unknown[] = [];
+  const handler = createUniEmployeeConnectorMcpHandler(
+    () => ({ apiBaseUrl, refreshToken: "device-refresh" }),
+    async (input, init) => {
+      const url = new URL(input);
+      if (url.pathname === "/api/auth/desktop/refresh") {
+        assert.equal(url.searchParams.get("employee_gateway"), "true");
+        return jsonResponse({ token: "platform", employee_token: "employee-" + ++refreshes });
+      }
+      if (url.pathname === "/api/connectors/desktop") return jsonResponse({}, 503);
+      assert.equal(url.pathname, "/mcp/agent");
+      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer employee-" + refreshes);
+      assert.equal(init?.redirect, "error");
+      if (init?.method === "GET") return new Response(null, { status: 405 });
+      const { id, method, params } = JSON.parse(String(init?.body));
+      if (method === "notifications/initialized") return new Response(null, { status: 202 });
+      function reply(result: unknown) { return jsonResponse({ jsonrpc: "2.0", id, result }); }
+      if (method === "initialize") return reply({
+        protocolVersion: params.protocolVersion, capabilities: { tools: {} },
+        serverInfo: { name: "test", version: "1" },
+      });
+      if (method === "tools/list") return reply({ tools: [
+        "list_employees", "get_employee", "invoke_employee", "get_employee_run", "cancel_employee_run",
+        "execute_capability", "unknown",
+      ].map(name => ({ name, inputSchema: { type: "object" } })) });
+      assert.equal(method, "tools/call");
+      invoked.push(params.arguments);
+      const data = params.name === "invoke_employee"
+        ? { status: "queued", run_id: "ar_1" } : { status: "done", answer: "已完成" };
+      return reply({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
+    },
+  );
+  const client = new Client({ name: "local-agent", version: "1" });
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL("http://127.0.0.1/uniemployee/connectors/mcp"), {
+      fetch: async (input, init) => handler(new Request(input, init)),
+    }));
+    const listed = await client.listTools();
+    assert.deepEqual(listed.tools.map(t => t.name), [
+      "list_employees", "get_employee", "invoke_employee", "get_employee_run", "cancel_employee_run",
+    ]);
+    const args = { employee_id: "helper", message: "分析", pinned_skills: ["summary"] };
+    const run = await client.callTool({ name: "invoke_employee", arguments: args });
+    assert.deepEqual(run.structuredContent, { status: "queued", run_id: "ar_1" });
+    const result = await client.callTool({ name: "get_employee_run", arguments: { run_id: "ar_1" } });
+    assert.deepEqual(result.structuredContent, { status: "done", answer: "已完成" });
+    assert.deepEqual(invoked, [args, { run_id: "ar_1" }]);
+    assert.equal(refreshes, 3);
+  } finally {
+    await client.close();
+  }
+});

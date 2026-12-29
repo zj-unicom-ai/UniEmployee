@@ -81,6 +81,8 @@ PostgreSQL 模式下应用会自动创建/迁移 7 个业务库：`catalog`（�
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
+| `DESKTOP_EMPLOYEE_GATEWAY` | `1` | 开启桌面会话调用已发布的员工。设为 0 仅关闭该入口 |
+| `MCP_DISCOVERY_TIMEOUT_SEC` | `10` | 员工编译时单个出站连接器发现工具的时限（秒）。超时后跳过该连接器，其他工具仍可用 |
 | `MCP_DISABLED` | 空 | 置 `1` 跳过全部 MCP 连接器初始化（连接器故障不应拖垮服务启动时的保险开关） |
 | `BOCHA_API_KEY` | — | 博查联网搜索 API Key，`bocha_search` 工具依赖；缺失时该工具返回错误提示 |
 | `MARKET_INTEL_PUBLISH_WEBHOOK` | — | 市场简报发布外推地址：`publish_briefing` 经人工批准后，会把 `{title, summary, content_html, ...}` POST 到该 URL（如企业微信/钉钉群机器人） |

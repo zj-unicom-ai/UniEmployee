@@ -115,6 +115,13 @@ def _retire_agent(key: str):
         _retired_mcp_clients.append(client)
 
 
+async def invalidate_model_cache():
+    """模型密钥、路由和默认模型可影响主员工及子代理，等待在途编译完成后统一失效。"""
+    async with _lock:
+        for key in list(_agents):
+            _retire_agent(key)
+
+
 def invalidate_user(employee_id: str, user_id: str):
     """丢弃指定用户的默认模型、切换模型和网关变体。"""
     prefix = f"{employee_id}|{user_id}"

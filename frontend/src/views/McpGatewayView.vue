@@ -50,6 +50,7 @@
       </section>
       <section class="employee-list">
         <h3>可接入的数字员工</h3>
+        <p class="endpoint-hint">UniEmployee 桌面端登录同一平台后，可直接在对话里指定员工，无需另填令牌。第三方 Agent 需先签发调用令牌并配置 MCP。</p>
         <p v-if="!loading && !employees.length" class="endpoint-hint">暂无可接入的员工，请联系管理员检查发布范围和员工分配。</p>
         <article v-for="employee in employees" :key="employee.id" class="token-row">
           <div class="token-summary">
@@ -57,6 +58,7 @@
             <div class="description">{{ employee.description }}</div>
           </div>
           <div class="heading-actions">
+            <n-button size="small" @click="copyExample(employee.id)">复制调用示例</n-button>
             <n-button v-if="employee.skill_enabled" size="small" @click="download(employee.id)">下载 Skill</n-button>
             <n-button size="small" secondary type="primary" @click="openIssue(employee.id)">签发令牌</n-button>
           </div>
@@ -204,6 +206,10 @@ function isExpired(value) {
   if (!value) return false
   const date = new Date(value.replace(' ', 'T'))
   return !Number.isNaN(date.getTime()) && date.getTime() <= Date.now()
+}
+
+function copyExample(id) {
+  copyText(`请用 UniEmployee 的 get_employee 确认员工 ID ${JSON.stringify(id)}，再调用 invoke_employee 请该员工简短介绍能处理的任务。若任务未完成，使用 get_employee_run 查询，不重复提交。请返回员工的实际答复。`)
 }
 
 function copyText(text) {

@@ -8,6 +8,7 @@
 多员工：本文件是纯函数（spec 进、agent 出），新增员工只需加一个
 employees/*.yaml，编译层零改动。所有工具集中登记在 ALL_LOCAL_TOOLS。
 """
+import asyncio
 import re
 import sys
 import os
@@ -457,23 +458,25 @@ async def _assemble_tools(spec: EmployeeSpec, checkpointer=None,
             mcp_client = MultiServerMCPClient(servers)
             # 按 server 获取工具，保留 connector_id 归属；不能把多连接器
             # 汇总后用最后一个 name 判断，否则会把未绑定连接器的工具误放行。
-            server_tools = []
-            if len(servers) == 1:
-                server_name = next(iter(servers))
+            timeout = max(0.1, float(os.getenv("MCP_DISCOVERY_TIMEOUT_SEC", "10")))
+
+            async def discover(server_name):
                 try:
-                    mcp_tools = await mcp_client.get_tools(server_name=server_name)
-                except TypeError:
-                    # 兼容旧版/测试替身客户端不支持 server_name 参数。
-                    mcp_tools = await mcp_client.get_tools()
-                server_tools.extend((server_name, t) for t in mcp_tools)
-            else:
-                for server_name in servers:
-                    try:
-                        mcp_tools = await mcp_client.get_tools(server_name=server_name)
-                    except Exception as exc:
-                        print(f"[mcp] 连接器 {server_name} 初始化失败，已跳过：{type(exc).__name__}: {exc}")
-                        continue
-                    server_tools.extend((server_name, t) for t in mcp_tools)
+                    async with asyncio.timeout(timeout):
+                        try:
+                            found = await mcp_client.get_tools(server_name=server_name)
+                        except TypeError:
+                            if len(servers) != 1:
+                                raise
+                            # 旧客户端不支持 server_name，仅单连接器时能确定工具归属。
+                            found = await mcp_client.get_tools()
+                    return [(server_name, t) for t in found]
+                except Exception as exc:
+                    print(f"[mcp] 连接器 {server_name} 初始化失败，已跳过：{type(exc).__name__}")
+                    return []
+
+            groups = await asyncio.gather(*(discover(name) for name in servers))
+            server_tools = [entry for group in groups for entry in group]
             if gateway:
                 from app.mcp_gateway.policy import is_destructive_name
                 server_tools = [(server, tool) for server, tool in server_tools

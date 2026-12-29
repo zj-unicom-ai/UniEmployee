@@ -385,3 +385,76 @@ def test_publication_does_not_reactivate_after_recreation(publication_client):
     catalog.delete_employee("net")
     catalog.create_employee({"id": "net", "name": "重新创建的员工"})
     assert not admin.get(path).json()["publication"]["enabled"]
+
+
+def test_desktop_gateway_device_isolation_and_revocation(client, monkeypatch):
+    import time
+    from app.catalog.desktop_auth import issue_desktop_session, revoke_desktop_session
+    from app.routes.auth import router as auth_router
+    from app.employee_gateway.policy import execution_context, GatewayError
+
+    monkeypatch.setenv("DESKTOP_EMPLOYEE_GATEWAY", "1")
+    client.app.include_router(auth_router)
+    user = catalog.get_user("u1")
+
+    def session():
+        return issue_desktop_session(user, "password", int(time.time()) + 600)
+
+    def refresh(value):
+        return client.post("/api/auth/desktop/refresh?employee_gateway=true",
+                           json={"refresh_token": value}).json()
+
+    async def stream(*args, **kwargs):
+        yield sse({"type": "token", "content": "完成"})
+        yield sse({"type": "message_end"})
+
+    monkeypatch.setattr(agent_runs, "_stream_run", stream)
+    device = session()
+    assert "employee_token" not in client.post("/api/auth/desktop/refresh",
+                                                json={"refresh_token": device}).json()
+    pair = refresh(device)
+    token = pair["employee_token"]
+    with pytest.raises(tokens.GatewayTokenError):
+        tokens.verify_token("Bearer " + pair["token"])
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException):
+        auth.decode_token(token.removeprefix("ue_desktop_"))
+    assert call(client, token, "search_capabilities", query="x")["error"] == "insufficient_scope"
+    assert {r["id"] for r in call(client, token, "list_employees")["employees"]} == {"net", "other"}
+    result = call(client, token, "invoke_employee", employee_id="net", message="第一问")
+    assert result["answer"] == "完成"
+    conv = result["conversation_id"]
+    follow = call(client, refresh(device)["employee_token"], "invoke_employee",
+                  employee_id="net", message="继续", conversation_id=conv)
+    assert follow["conversation_id"] == conv and follow["answer"] == "完成"
+    for wrong in (refresh(session())["employee_token"], issue()):
+        assert call(client, wrong, "get_employee_run", run_id=result["run_id"])["error"] == "not_found"
+    execution_context(conv, "u1", "t1", "net")
+    monkeypatch.setenv("DESKTOP_EMPLOYEE_GATEWAY", "0")
+    assert "employee_token" not in refresh(device)
+    with pytest.raises(tokens.GatewayTokenError):
+        tokens.verify_token("Bearer " + token)
+    monkeypatch.setenv("DESKTOP_EMPLOYEE_GATEWAY", "1")
+    revoke_desktop_session(device)
+    with pytest.raises(tokens.GatewayTokenError):
+        tokens.verify_token("Bearer " + token)
+    with pytest.raises(GatewayError):
+        execution_context(conv, "u1", "t1", "net")
+
+
+def test_model_rotation_retires_desktop_and_gateway_agents_without_logging_keys(monkeypatch):
+    from app import audit
+    from app.routes.ai_models import update_ai_model
+
+    mid = catalog.create_model({"name": "test", "base_model": "test", "api_domain": "https://example.org",
+                                "api_key": "previous-key"})
+    keys = ["net", "net|u1", "net|u1|gateway", "net|u1|m:model"]
+    for attr in ("_agents", "_skill_bindings", "_mcp_clients"):
+        monkeypatch.setattr(runtime, attr, {key: object() for key in keys})
+    monkeypatch.setattr(runtime, "_retired_mcp_clients", [])
+    snapshots = []
+    monkeypatch.setattr(audit, "log", lambda *args, **kwargs: snapshots.append(kwargs))
+    assert asyncio.run(update_ai_model({"id": mid, "api_key": "rotated-key"}, None, {}))["ok"]
+    assert not runtime._agents and not runtime._skill_bindings and not runtime._mcp_clients
+    assert len(runtime._retired_mcp_clients) == len(keys)
+    assert snapshots and "previous-key" not in str(snapshots) and "rotated-key" not in str(snapshots)
