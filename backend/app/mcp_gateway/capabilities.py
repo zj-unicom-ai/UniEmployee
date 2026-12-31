@@ -51,7 +51,7 @@ async def list_capabilities(user_id: str, tenant_id: str) -> list[Capability]:
         if not connector:
             continue
         config = connector.get("config") or {}
-        if not oauth.is_oauth_config(config):
+        if not oauth.uses_user_credentials(config):
             continue
         status = oauth.connection_status(connector_id, user_id, tenant_id)
         if not oauth.runtime_connection_usable(status):
@@ -133,7 +133,7 @@ async def execute(
         _, connector_id, tool_name = capability_name.split(":", 2)
         if not resources.get_connector(connector_id):
             raise LookupError(f"连接器 {connector_id} 不存在或已停用。")
-        if not oauth.is_oauth_config((resources.get_connector(connector_id) or {}).get("config") or {}):
+        if not oauth.uses_user_credentials((resources.get_connector(connector_id) or {}).get("config") or {}):
             raise PermissionError("该连接器尚未支持网关调用。")
         status = oauth.connection_status(connector_id, user_id, tenant_id)
         if not oauth.runtime_connection_usable(status):

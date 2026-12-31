@@ -103,7 +103,7 @@
               type="password"
               show-password-on="click"
               class="pat-input"
-              placeholder="粘贴 GitHub Personal Access Token"
+              placeholder="粘贴本人的访问令牌"
               autocomplete="new-password"
             />
             <n-button
@@ -247,7 +247,7 @@ const notice = computed(() => {
 
 function statusLabel(item) {
   if (item.access_revoked) return '待清理凭据'
-  if (item.status === 'connected') return item.credential_type === 'github_pat' ? 'PAT 已连接' : '已连接'
+  if (item.status === 'connected') return ['github_pat', 'personal_access_token'].includes(item.credential_type) ? 'PAT 已连接' : '已连接'
   if (item.status === 'available') return '无需个人登录'
   if (item.status === 'refresh_required') return '调用时自动续期'
   if (item.status === 'reauthorization_required') return '需要重新授权'

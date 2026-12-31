@@ -53,8 +53,16 @@
         <n-form-item label="说明">
           <n-input v-model:value="remoteMcpForm.description" type="textarea" :rows="2" placeholder="说明这个连接器提供什么能力" />
         </n-form-item>
+        <n-form-item label="用户认证">
+          <n-select v-model:value="remoteMcpForm.authType" :options="[
+            { label: 'OAuth 2.0 授权', value: 'oauth2' },
+            { label: '个人访问令牌（UniConnect 等）', value: 'personal_access_token' },
+          ]" />
+        </n-form-item>
         <n-alert type="info" :show-icon="false">
-          此连接器使用 OAuth 2.0，由每位用户分别登录。初始策略只开放 MCP 服务标记为只读的工具；保存后再分配给指定成员。
+          <span v-if="remoteMcpForm.authType === 'personal_access_token'">成员在「我的连接器」中分别绑定本人的网关令牌。请勿使用共享令牌。</span>
+          <span v-else>每位成员分别登录授权。</span>
+          初始策略只开放 MCP 服务标记为只读的工具。
         </n-alert>
       </n-form>
       <template #footer>
@@ -156,9 +164,10 @@ async function load() {
 // ---- 添加远程 MCP ----
 const remoteMcpModalShow = ref(false)
 const remoteMcpSaving = ref(false)
-const remoteMcpForm = reactive({ name: '', url: '', description: '' })
+const remoteMcpForm = reactive({ name: '', url: '', description: '', authType: 'oauth2' })
 
 function openRemoteMcpModal() {
+  remoteMcpForm.authType = 'oauth2'
   remoteMcpForm.name = ''
   remoteMcpForm.url = ''
   remoteMcpForm.description = ''
@@ -189,7 +198,7 @@ async function saveRemoteMcp() {
       config: {
         transport: 'http',
         url,
-        auth_type: 'oauth2',
+        auth_type: remoteMcpForm.authType,
         tool_policy: { mode: 'read_only' },
       },
     })

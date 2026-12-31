@@ -58,10 +58,31 @@ def is_oauth_config(config: dict[str, Any] | None) -> bool:
     return str(cfg.get("auth_type") or "").strip().lower() == "oauth2"
 
 
+def uses_personal_token(config: dict) -> bool:
+    return config.get("auth_type") == "personal_access_token" or (
+        is_oauth_config(config) and config.get("allow_personal_access_token") is True
+    )
+
+
+def uses_user_credentials(config: dict | None) -> bool:
+    return is_oauth_config(config) or uses_personal_token(config or {})
+
+
 def validate_connector_config(config: Any) -> None:
     """Reject malformed configs and secrets that would otherwise be stored in plaintext."""
     if not isinstance(config, dict):
         raise OAuthError("连接器 config 必须是 JSON 对象。")
+    if config.get("auth_type") == "personal_access_token":
+        try:
+            url = urlparse(str(config.get("url", "")))
+            _ = url.port
+        except ValueError as exc:
+            raise OAuthError("MCP 地址格式无效。") from exc
+        if (url.scheme != "https" or not url.hostname or url.username is not None
+                or url.query or url.fragment or config.get("transport") not in ("http", "streamable_http")):
+            raise OAuthError("个人令牌连接器须使用不含凭证、查询参数或片段的 HTTPS MCP 地址。")
+        if set(config) - {"url", "transport", "auth_type", "tool_policy"}:
+            raise OAuthError("个人令牌连接器不允许配置共享凭证或附加参数。")
     if config.get("oauth_client_secret") or config.get("client_secret"):
         raise OAuthError(
             "连接器配置不能保存 client secret 原文；请使用 CONNECTOR_OAUTH_CLIENT_SECRET_ 环境变量引用。"
@@ -808,7 +829,7 @@ def store_personal_access_token(
     _fernet()
     token = str(token or "").strip()
     if not token or len(token) > 4096:
-        raise OAuthError("GitHub Personal Access Token 无效。")
+        raise OAuthError("个人访问令牌无效。")
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     credentials = {
         "access_token": token,
@@ -816,7 +837,7 @@ def store_personal_access_token(
         "expires_at": None,
         "token_type": "Bearer",
         "scope": "",
-        "credential_type": "github_pat",
+        "credential_type": "github_pat" if connector_id == "github" else "personal_access_token",
     }
     con = _conn()
     con.execute(
@@ -1008,14 +1029,14 @@ async def _refresh_credentials(
     async with lock:
         credentials, _ = _connection_credentials(connector_id, user_id, tenant_id)
         access = str(credentials.get("access_token") or "")
-        if credentials.get("credential_type") == "github_pat":
+        if credentials.get("credential_type") in {"github_pat", "personal_access_token"}:
             if not access:
-                raise OAuthReauthorizationRequired("GitHub Personal Access Token 缺失，请重新连接。")
+                raise OAuthReauthorizationRequired("个人访问令牌缺失，请重新连接。")
             if force and access == previous_access_token:
                 _save_refreshed_credentials(
                     connector_id, user_id, tenant_id, credentials, "reauthorization_required"
                 )
-                raise OAuthReauthorizationRequired("GitHub Personal Access Token 已被拒绝，请重新连接。")
+                raise OAuthReauthorizationRequired("个人访问令牌已被拒绝，请重新连接。")
             return access
         expires_at = credentials.get("expires_at")
         still_valid = not expires_at or int(expires_at) > int(time.time()) + _REFRESH_SKEW_SECONDS

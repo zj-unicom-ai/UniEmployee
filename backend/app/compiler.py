@@ -442,12 +442,14 @@ async def _assemble_tools(spec: EmployeeSpec, checkpointer=None,
             ensure_connector_allowed(name)
             cfg = dict(cfg)
             connector_tool_policies[name] = cfg.pop("tool_policy", None)
+            from app.connectors import oauth as connector_oauth
+            if cfg.get("auth_type") == "personal_access_token":
+                connector_oauth.validate_connector_config(cfg)
             cfg.pop("allow_personal_access_token", None)
             transport = (cfg.get("transport") or "stdio").lower()
             cfg["transport"] = transport
-            from app.connectors import oauth as connector_oauth
-            if connector_oauth.is_oauth_config(cfg):
-                # OAuth grants are user-scoped. Admin/template warmup has no
+            if connector_oauth.uses_user_credentials(cfg):
+                # Remote credentials are user-scoped. Admin/template warmup has no
                 # user identity, so it must not compile this connector.
                 if not user_id:
                     continue

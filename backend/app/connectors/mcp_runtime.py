@@ -52,8 +52,9 @@ def _server_config(
     bearer_token: str | None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     config = connector.get("config") or {}
-    if not isinstance(config, dict) or not oauth.is_oauth_config(config):
-        raise oauth.OAuthError("当前工具检查仅支持带用户凭据的远程 OAuth MCP 连接器。")
+    if not isinstance(config, dict) or not oauth.uses_user_credentials(config):
+        raise oauth.OAuthError("当前工具检查仅支持带用户凭据的远程 MCP 连接器。")
+    oauth.validate_connector_config(config)
     transport = str(config.get("transport") or "http").lower().replace("-", "_")
     if transport not in {"http", "streamable_http", "sse"}:
         raise oauth.OAuthError("远程 MCP 连接器必须使用 HTTP、Streamable HTTP 或 SSE。")

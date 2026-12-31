@@ -77,7 +77,7 @@ def _visible_oauth_connectors(context: AuthContext) -> dict[str, dict]:
             auth_methods = []
             if oauth.is_oauth_config(connector_config):
                 auth_methods.append("oauth")
-            if connector_config.get("allow_personal_access_token") is True:
+            if oauth.uses_personal_token(connector_config):
                 auth_methods.append("personal_access_token")
             direct_access = connector_id in directly_assigned
             if not auth_methods and not direct_access:
@@ -90,11 +90,11 @@ def _visible_oauth_connectors(context: AuthContext) -> dict[str, dict]:
                 "auth_methods": auth_methods,
                 "oauth_client_required": connector_config.get("oauth_client_required") is True,
                 "direct_access": direct_access,
-                "desktop_available": direct_access and oauth.is_oauth_config(connector_config),
+                "desktop_available": direct_access and oauth.uses_user_credentials(connector_config),
             })
             item["direct_access"] = item["direct_access"] or direct_access
             item["desktop_available"] = item["desktop_available"] or (
-                direct_access and oauth.is_oauth_config(connector_config))
+                direct_access and oauth.uses_user_credentials(connector_config))
             if employee_name not in item["employees"]:
                 item["employees"].append(employee_name)
     for connector_id in directly_assigned:
@@ -107,7 +107,7 @@ def _visible_oauth_connectors(context: AuthContext) -> dict[str, dict]:
         auth_methods = []
         if oauth.is_oauth_config(connector_config):
             auth_methods.append("oauth")
-        if connector_config.get("allow_personal_access_token") is True:
+        if oauth.uses_personal_token(connector_config):
             auth_methods.append("personal_access_token")
         found[connector_id] = {
             "id": connector_id,
@@ -117,7 +117,7 @@ def _visible_oauth_connectors(context: AuthContext) -> dict[str, dict]:
             "auth_methods": auth_methods,
             "oauth_client_required": connector_config.get("oauth_client_required") is True,
             "direct_access": True,
-            "desktop_available": oauth.is_oauth_config(connector_config),
+            "desktop_available": oauth.uses_user_credentials(connector_config),
         }
     return found
 
@@ -170,7 +170,7 @@ async def list_desktop_connectors(context: AuthContext = Depends(auth.get_auth_c
         if not connector:
             continue
         config = connector.get("config") or {}
-        if not oauth.is_oauth_config(config):
+        if not oauth.uses_user_credentials(config):
             continue
         status = oauth.connection_status(connector_id, context.user_id, context.tenant_id)
         items.append({
@@ -250,7 +250,7 @@ async def connect_personal_access_token(
         raise HTTPException(404, "没有找到当前用户可用的连接器。")
     connector = catalog.get_connector(connector_id) or {}
     config = connector.get("config") or {}
-    if config.get("allow_personal_access_token") is not True:
+    if not oauth.uses_personal_token(config):
         raise HTTPException(422, "该连接器不支持 Personal Access Token。")
     try:
         _, discovered, policy = await mcp_runtime.connector_tools(
@@ -259,7 +259,7 @@ async def connect_personal_access_token(
         )
         tools = mcp_runtime.visible_tools(discovered, policy)
         if not tools:
-            raise oauth.OAuthError("GitHub MCP 没有返回可用的只读工具。")
+            raise oauth.OAuthError("MCP 没有返回可用的只读工具。")
         oauth.store_personal_access_token(
             connector_id, context.user_id, context.tenant_id, body.token
         )
@@ -268,13 +268,13 @@ async def connect_personal_access_token(
     except Exception as exc:
         raise HTTPException(
             422,
-            f"GitHub MCP 连接检查失败（{type(exc).__name__}），请确认 Token 有效且允许访问 GitHub MCP。",
+            f"MCP 连接检查失败（{type(exc).__name__}），请确认 Token 有效且允许访问 MCP。",
         ) from exc
     await _invalidate_connector_runtime(connector_id, context.user_id)
     return {
         "ok": True,
         "status": "connected",
-        "credential_type": "github_pat",
+        "credential_type": "github_pat" if connector_id == "github" else "personal_access_token",
         "tools": [mcp_runtime.tool_summary(tool) for tool in tools],
     }
 
@@ -355,7 +355,7 @@ async def invoke_assigned_connector_tool(
     connector = catalog.get_connector(connector_id)
     if not connector:
         raise HTTPException(404, "连接器不存在或已停用。")
-    if not oauth.is_oauth_config(connector.get("config") or {}):
+    if not oauth.uses_user_credentials(connector.get("config") or {}):
         raise HTTPException(409, "该连接器尚未支持桌面端远程授权调用。")
     status = oauth.connection_status(connector_id, context.user_id, context.tenant_id)
     if not oauth.runtime_connection_usable(status):
