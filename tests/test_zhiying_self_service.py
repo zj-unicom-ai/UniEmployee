@@ -334,6 +334,7 @@ def test_pinned_read_only_config(monkeypatch):
     "flow",
     [
         "api",
+        "employee",
         pytest.param(
             "browser",
             marks=pytest.mark.skipif(
@@ -380,6 +381,14 @@ def test_self_service(managed_env, monkeypatch, tmp_path, flow):
         }.items():
             monkeypatch.setenv(name, value)
         password = setup_accounts(endpoint, use_model(monkeypatch))
+        if flow == "employee":
+            from app.mcp_gateway.router import gateway_mcp_lifespan
+
+            monkeypatch.setattr(app.router, "lifespan_context", gateway_mcp_lifespan)
+            with serve(app, "on") as port:
+                return employee_gateway_flow(
+                    f"http://127.0.0.1:{port}", password, bindings
+                )
         with serve(app, "off") as web:
             url = f"http://127.0.0.1:{web}"
             if flow == "browser":
@@ -497,6 +506,95 @@ def test_self_service(managed_env, monkeypatch, tmp_path, flow):
                     assert not con.execute(
                         "SELECT token_id FROM connector_token_revocations"
                     ).fetchall()
+
+
+def employee_gateway_flow(url, password, bindings):
+    """A third-party client gets only employee:invoke and never a desk credential."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.employee_gateway import publications
+    from app.mcp_gateway import tokens
+
+    users = ["linxiao", "lisi"]
+    publication = publications.Publication(
+        enabled=True, audience="selected", user_ids=users, description="查询本人工单"
+    )
+    publications.save("default", "desk-reader", publication, "lab-admin")
+    grants = {}
+    for user in users:
+        with client_at(url, user, password) as client:
+            do_bind(client, bindings[user + "@example.com"]["token"])
+            grants[user] = (
+                client.post(
+                    "/api/mcp-gateway/tokens",
+                    json={
+                        "client_name": "External MCP",
+                        "scopes": ["employee:invoke"],
+                        "employee_ids": ["desk-reader"],
+                    },
+                )
+                .raise_for_status()
+                .json()
+            )
+        assert not catalog.assigned_connector_ids(user, "default")
+
+    def rpc(user, name, **arguments):
+        response = httpx.post(
+            url + "/mcp/agent",
+            timeout=40,
+            trust_env=False,
+            headers={
+                "Authorization": "Bearer " + grants[user]["token"],
+                "Accept": "application/json, text/event-stream",
+            },
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": name, "arguments": arguments},
+            },
+        )
+        response.raise_for_status()
+        event = next(
+            line[6:] for line in response.text.splitlines() if line.startswith("data: ")
+        )
+        assert all(
+            row["token"] not in event for row in [*bindings.values(), *grants.values()]
+        )
+        return json.loads(event)["result"]["structuredContent"]
+
+    def invoke(user):
+        assert [e["id"] for e in rpc(user, "list_employees")["employees"]] == [
+            "desk-reader"
+        ]
+        task = rpc(
+            user,
+            "invoke_employee",
+            employee_id="desk-reader",
+            message="请调用 desk-list-service-tickets 查询我的工单，只回答实际的完整标题。",
+            wait_seconds=0,
+        )
+        for _ in range(4):
+            if task.get("status") not in ("running", "queued"):
+                break
+            task = rpc(user, "get_employee_run", run_id=task["run_id"], wait_seconds=20)
+        assert task.get("status") == "done", task.get("error")
+        return task
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        a, b = pool.map(invoke, users)
+    assert "lab-linxiao" in a["answer"] and "lab-lisi" not in a["answer"]
+    assert "lab-lisi" in b["answer"] and "lab-linxiao" not in b["answer"]
+    assert rpc("lisi", "get_employee_run", run_id=a["run_id"])["error"] == "not_found"
+    assert tokens.revoke_token(grants["linxiao"]["id"], "linxiao", "default")
+    with pytest.raises(httpx.HTTPStatusError) as exc:
+        rpc("linxiao", "list_employees")
+    assert exc.value.response.status_code == 401
+    assert rpc("lisi", "list_employees")["employees"]
+    publications.save(
+        "default", "desk-reader", publications.Publication(enabled=False), "lab-admin"
+    )
+    assert not rpc("lisi", "list_employees")["employees"]
 
 
 def browser_flow(url, password, bindings):

@@ -46,6 +46,20 @@ PYTHONPATH=backend uv run uvicorn app.connectors.zhiying_bridge:managed_app \
 - 适配器校验签名、签发方、受众、有效期和一次性声明 ID，再按签名中的身份查询当前授权。每次查询前还会核对知应账号 ID 和用户名。不会降级到共享账号。防重放记录保存在单进程内存，重启会丢失，多实例部署前需共享原子存储。
 - 解绑、删除或停用用户会移除本地映射，远端撤销失败时留在队列重试。旧网关账号停用后保留。撤回全部分配后拒绝查询，用户仍可移除自己的凭据。
 
+## 第三方调用已发布的员工
+
+在「员工管理 → 发布与集成」指定允许使用这名员工的用户。成员先在平台绑定自己的知应账号，再到「MCP 网关」为客户端单独签发仅含 `employee:invoke` 且只选该员工的令牌。无需给第三方直接分配连接器。对外部客户端只提供平台 MCP 地址和个人网关令牌，切勿分发知应密钥、管理会话或多人共用的管理员令牌。
+
+客户端通过 Streamable HTTP 连接 `/mcp/agent`，使用 `Authorization: Bearer <个人网关令牌>`。先调用 `list_employees`，使用其返回的员工 ID 调用 `invoke_employee`。例如
+
+```json
+{"employee_id":"desk-reader","message":"查询我的知应工单","wait_seconds":5}
+```
+
+若状态为 `queued` 或 `running`，使用同一令牌调用 `get_employee_run`，传入返回的 `run_id`。完成后读取 `answer`。不同令牌之间不能读取对方的任务。详见 [员工 MCP 接入指南](mcp-gateway.md)。
+
+有多个外部连接器且启动预热过慢时，可设置 `AGENT_LAZY_START=1`，让员工首次调用时按需编译。该选项不关闭 MCP。
+
 ## 本机复验
 
 准备 Docker Desktop、Node.js 24+、已安装依赖的知应源码。容器需能通过 host.docker.internal 访问宿主机测试服务。在 UniEmployee 根目录执行
@@ -63,6 +77,6 @@ UE_DESK_BROWSER=1 UE_LIVE_MODEL=1 UE_ZHIYING_LAB=1 PYTHONPATH=backend \
   uv run python -m pytest tests/test_uniconnect_identity.py tests/test_zhiying_self_service.py -v
 ```
 
-测试使用临时 catalog、一次性网关和知应 `makeApp(":memory:")`，创建两名测试用户与两张虚构工单。验证浏览器登录、绑定、对话与解绑，桌面端直接运行真实 MCP 处理模块，不启动桌面窗口。另覆盖并发隔离、越权详情、重复绑定、续期、换绑、撤销、停用和管理会话不可用后的重试。
+测试使用临时 catalog、一次性网关和知应 `makeApp(":memory:")`，创建两名测试用户与两张虚构工单。验证浏览器登录、绑定、对话与解绑，桌面端直接运行真实 MCP 处理模块，不启动桌面窗口。第三方员工测试通过平台接口签发个人令牌，经 /mcp/agent 并发调用同一员工，验证工单隔离、跨用户任务查询拒绝、令牌撤销与停止发布。另覆盖并发隔离、越权详情、重复绑定、续期、换绑、撤销、停用和管理会话不可用后的重试。
 
 已有个人网关令牌接入仍可使用 `zhiying_bridge:from_env`，通过受保护的 `ZHIYING_BINDINGS` JSON 文件按网关签名用户 ID 映射到 `{"username":"<用户名>","token":"<知应密钥>"}`。自助绑定使用 `managed_app`，无需维护该文件。其他第三方服务仍需适配各自的密钥验证、数据范围和接口。

@@ -141,7 +141,8 @@ async def lifespan(app):
                 AsyncSqliteStore.from_conn_string(str(db_path("store.db"))))
         runtime.set_checkpointer(cp)
         runtime.set_store(store)
-        await runtime.warmup_all()
+        if os.getenv("AGENT_LAZY_START") != "1":
+            await runtime.warmup_all()
         await recover_conversations()
         await stack.enter_async_context(gateway_mcp_lifespan(app))
         from app import im_gateway
