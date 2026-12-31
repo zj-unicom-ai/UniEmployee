@@ -7,9 +7,19 @@
 [![Python](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](backend/pyproject.toml)
 [![Vue](https://img.shields.io/badge/Vue-3.5%2B-4FC08D.svg)](frontend/package.json)
 
-UniEmployee is an enterprise platform for **building and running digital employees**: it turns the experience, business processes, and judgment standards of professional staff into AI employees that are always on duty, configurable, approval-gated, and fully observable.
+UniEmployee is a platform for **building, running, and publishing digital employees**. Teams configure each employee’s model, responsibilities, knowledge, skills, procedures, and business connectors in the web console. Members can work with employees in web chat, through connected messaging channels, or from MCP clients such as Codex.
 
-Through its five-layer capability model — **Employee → Workflow/SOP → Skill → Connector → Tool** — UniEmployee orchestrates LLMs into organizational productivity that can independently handle customer service, sales, data analysis, HR, business analysis, network operations, and more.
+**[Version 1.2.0](CHANGELOG.md)** adds personal access tokens for remote MCP servers, self-service Zhiying account binding, and optional on-demand employee loading.
+
+## Query your tickets from an MCP client
+
+Two people can ask the same employee “Which of my tickets are still open?” Each client authenticates with its own UniEmployee gateway token. The employee calls read-only tools through UniConnect. A dedicated adapter verifies the signed identity and uses the caller’s linked Zhiying account to query the REST API or MCP server.
+
+1. **Administrators** attach the connector to an employee and publish it to selected users or departments.
+2. **Members** verify their personal Zhiying key, confirm the account, and issue a gateway token scoped to the employee with `employee:invoke`. The backend encrypts the business key. Only the gateway token goes into the client configuration.
+3. **Clients** connect to `/mcp/agent` over Streamable HTTP, discover employees with `list_employees`, and submit a message with `invoke_employee`. For longer tasks, pass the returned `run_id` to `get_employee_run`.
+
+The Zhiying employee requires separate setup and is not one of the eight bundled examples. See the [employee gateway guide](docs/guide/mcp-gateway.md) and [Zhiying setup and verification guide](docs/guide/uniconnect-zhiying.md).
 
 ## Highlights
 
@@ -193,7 +203,7 @@ UniEmployee/
 │   │   ├── scheduler.py      # Automation scheduler loop
 │   │   ├── sandbox_mgr.py    # Per-conversation OpenSandbox management
 │   │   ├── workflows/        # StateGraph state-machine workflows
-│   │   ├── connectors/       # MCP client connectors (stdio, remote HTTP OAuth)
+│   │   ├── connectors/       # MCP client connectors (stdio, OAuth, personal tokens, Zhiying adapter)
 │   │   ├── mcp_gateway/      # Inbound MCP service for Claude Code / Cursor and similar clients
 │   │   ├── approvals.py      # HITL approval tickets (persisted + timeout-reject)
 │   │   ├── traces.py         # Execution tracing (traces DB)
@@ -236,11 +246,12 @@ Quick local start: `docker compose up -d db` (7 databases are created automatica
 | `JWT_EXPIRE_HOURS` | `24` | Token lifetime (hours) |
 | `LOG_LEVEL` / `LOG_FILE` | `INFO` / empty | Log level / file path |
 | `DB_BACKEND` / `POSTGRES_*` | `postgres` | Database backend and connection params (host/port/user/password/db prefix) |
-| `APP_VERSION` | `1.1.1` | Printed at /health and in logs; can be overridden |
+| `APP_VERSION` | `1.2.0` | Printed at /health and in logs; can be overridden |
 | `PRODUCT_WIKI_DIR` | `product-wiki/` | Markdown product-KB directory for the sales skill |
 | `RAGFLOW_BASE_URL` / `RAGFLOW_API_KEY` / `RAGFLOW_DATASET_IDS` | — | RAGFlow integration (optional) |
 | `SANDBOX_ENABLED` / `SANDBOX_DOMAIN` / `SANDBOX_IMAGE` | off / `localhost:8090` / `uniemployee/sandbox:py312-data` | OpenSandbox switch, service address, and image |
 | `SANDBOX_MAX_CONCURRENT` / `SANDBOX_TTL_MINUTES` | `20` / `30` | Sandbox concurrency and idle TTL |
+| `AGENT_LAZY_START` | off | Set to `1` to compile employees on first use instead of warming up every employee at startup |
 | `MCP_DISABLED` / `AUTOMATIONS_DISABLED` | off | Skip MCP initialization or automation scheduling |
 | `ANALYST_QUERY_TIMEOUT_SEC` / `ANALYST_QUERY_MAX_ROWS` | `30` / `1000` | Analyst SQL timeout and server-side row cap |
 | `MAX_ATTACHMENT_SIZE` / `CONV_RECOVER_LIMIT` | `20MB` / `2000` | Attachment limit and startup conversation recovery cap |

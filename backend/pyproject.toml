@@ -1,7 +1,7 @@
 [project]
 name = "uniemployee"
-version = "1.0.2"
-description = "UniEmployee 数字员工平台——基于 deepagents 的多租户数字员工运行平台"
+version = "1.2.0"
+description = "UniEmployee 企业数字员工平台，支持构建、运行、发布和通过 MCP 调用数字员工"
 requires-python = ">=3.12"
 readme = "README.md"
 license = { text = "MIT" }

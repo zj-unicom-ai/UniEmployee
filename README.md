@@ -9,7 +9,28 @@
 
 ## 关于 UniEmployee
 
-UniEmployee 是一套面向企业的**数字员工构建与运行平台**：把专业员工的工作经验、业务流程和判断标准，固化为可随时上岗、可配置、可审批、可观测的 AI 数字员工。通过 **Employee → Workflow/SOP → Skill → Connector → Tool** 五层能力模型，把大模型编排成能独立承担客服、销售、数据分析、HR、经营分析和网络运营等岗位工作的组织生产力，而不是零散的个人效率工具。
+UniEmployee 是面向企业的**数字员工构建、运行与发布平台**。团队在管理界面为员工配置模型、岗位职责、知识库、技能、SOP 和业务连接器。成员可以在 Web 工作台和已接入的 IM 渠道使用员工，也可以从 Codex 等第三方客户端通过 MCP 调用已发布的员工。
+
+**[1.2.0 更新](CHANGELOG.md)** 新增远程 MCP 个人访问令牌、知应账号自助绑定和员工按需加载。多人可以共用一名数字员工，分别用自己的业务账号查询数据。
+
+## 从第三方客户端查询本人工单
+
+以可选的「知应客服」为例。两位同事都问“我有哪些待处理的工单？”，客户端提交相同的问题，平台根据各自的个人网关令牌识别调用者，知应按各自账号的权限返回工单。
+
+```mermaid
+flowchart LR
+    A[Codex 或自研客户端] -->|个人网关令牌| B["UniEmployee /mcp/agent"]
+    B -->|检查发布范围和员工分配| C[知应客服]
+    C -->|调用只读工具| D[UniConnect]
+    D -->|签名身份| E[知应适配器]
+    E -->|本人的业务密钥| F[知应 REST API 或 MCP]
+```
+
+1. **管理员**配置知应连接器并关联员工，在「员工管理 → 发布与集成」选择允许调用的用户或部门。
+2. **成员**在「连接器」中验证知应个人密钥、确认账号，然后在「MCP 网关」为客户端签发仅含目标员工和 `employee:invoke` 权限的令牌。
+3. **客户端**通过 Streamable HTTP 连接 `/mcp/agent`，用 `list_employees` 发现员工，用 `invoke_employee` 提交问题。长任务可凭 `run_id` 调用 `get_employee_run` 获取结果。
+
+业务密钥由服务端加密保存，无需放进对话或客户端 MCP 配置。知应客服是单独部署的只读接入示例，不计入下方 8 个内置示例。详见[员工发布与调用](docs/guide/mcp-gateway.md)和[知应接入与复验](docs/guide/uniconnect-zhiying.md)。
 
 ## 核心亮点
 
@@ -35,6 +56,7 @@ https://github.com/user-attachments/assets/73de95eb-4b26-4ddb-9145-6e1e3c3ad2c2
 
 ## 目录
 
+- [从第三方客户端查询本人工单](#从第三方客户端查询本人工单)
 - [功能演示](#功能演示)
 - [快速开始](#快速开始)
 - [核心流程](#核心流程)
@@ -63,6 +85,7 @@ https://github.com/user-attachments/assets/73de95eb-4b26-4ddb-9145-6e1e3c3ad2c2
 | 桌面工作区及 Web 连接器协作 | [docs/guide/desktop-app-capability-guide.md](docs/guide/desktop-app-capability-guide.md) |
 | 个人 OAuth 连接器与权限边界 | [docs/guide/connector-module-logic.md](docs/guide/connector-module-logic.md) |
 | 把 UniEmployee 开放给第三方 MCP 客户端 | [docs/guide/mcp-gateway.md](docs/guide/mcp-gateway.md) |
+| 通过 UniConnect 查询本人的知应工单 | [知应账号绑定、部署与验证](docs/guide/uniconnect-zhiying.md) |
 | 配置远程 OAuth MCP 连接器 | [docs/guide/oauth-mcp-connectors.md](docs/guide/oauth-mcp-connectors.md) |
 | 小网安全实操与记录导出 | [docs/guide/netops-security-practical.md](docs/guide/netops-security-practical.md) |
 | 参与贡献 / 发布流程 | [CONTRIBUTING.md](CONTRIBUTING.md) |
@@ -221,7 +244,7 @@ UniEmployee/
 │   │   ├── scheduler.py      # 自动任务调度循环
 │   │   ├── sandbox_mgr.py    # OpenSandbox 会话级沙箱管理
 │   │   ├── workflows/        # StateGraph 状态机工作流
-│   │   ├── connectors/       # MCP 客户端连接器（stdio、远程 HTTP OAuth）
+│   │   ├── connectors/       # MCP 客户端连接器（stdio、远程 OAuth、个人令牌、知应适配器）
 │   │   ├── mcp_gateway/      # 面向 Claude Code / Cursor 等客户端的入站 MCP 服务
 │   │   ├── approvals.py      # HITL 审批单（持久化 + 超时拒绝）
 │   │   ├── traces.py         # 执行追踪（traces 库）
@@ -265,11 +288,12 @@ UniEmployee/
 | `JWT_EXPIRE_HOURS` | `24` | token 有效期（小时） |
 | `LOG_LEVEL` / `LOG_FILE` | `INFO` / 空 | 日志级别 / 文件路径 |
 | `DB_BACKEND` / `POSTGRES_*` | `postgres` | 数据库后端与连接参数（host/port/user/password/db 前缀） |
-| `APP_VERSION` | `1.1.1` | 打印在 /health 与日志；可用环境变量覆盖 |
+| `APP_VERSION` | `1.2.0` | 打印在 /health 与日志；可用环境变量覆盖 |
 | `PRODUCT_WIKI_DIR` | `product-wiki/` | 销售技能的产品知识库 markdown 目录 |
 | `RAGFLOW_BASE_URL` / `RAGFLOW_API_KEY` / `RAGFLOW_DATASET_IDS` | — | RAGFlow 知识库接入（可选） |
 | `SANDBOX_ENABLED` / `SANDBOX_DOMAIN` / `SANDBOX_IMAGE` | 未启用 / `localhost:8090` / `uniemployee/sandbox:py312-data` | OpenSandbox 开关、服务地址和沙箱镜像 |
 | `SANDBOX_MAX_CONCURRENT` / `SANDBOX_TTL_MINUTES` | `20` / `30` | 沙箱并发上限与空闲回收时间 |
+| `AGENT_LAZY_START` | 未启用 | 设为 `1` 跳过启动时的全员预热，首次调用时编译员工 |
 | `MCP_DISABLED` / `AUTOMATIONS_DISABLED` | 未启用 | 分别跳过 MCP 初始化或自动任务调度 |
 | `ANALYST_QUERY_TIMEOUT_SEC` / `ANALYST_QUERY_MAX_ROWS` | `30` / `1000` | 数据分析 SQL 超时与服务端返回行数上限 |
 | `MAX_ATTACHMENT_SIZE` / `CONV_RECOVER_LIMIT` | `20MB` / `2000` | 附件大小与服务启动时会话恢复上限 |
