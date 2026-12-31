@@ -202,7 +202,19 @@
         <n-form-item label="连接器名称"><n-input v-model:value="remoteMcpForm.name" placeholder="例如 Notion、Linear 或内部知识库" /></n-form-item>
         <n-form-item label="MCP 地址"><n-input v-model:value="remoteMcpForm.url" placeholder="https://mcp.example.com/mcp" /></n-form-item>
         <n-form-item label="说明"><n-input v-model:value="remoteMcpForm.description" type="textarea" :rows="2" /></n-form-item>
-        <n-alert type="info" :show-icon="false">此连接器使用 OAuth 2.0，由每位用户分别登录。初始策略只开放只读工具；保存后再分配给指定成员。</n-alert>
+        <n-form-item label="用户认证">
+          <n-radio-group v-model:value="remoteMcpForm.authType">
+            <n-space>
+              <n-radio value="oauth2">OAuth 2.0 授权</n-radio>
+              <n-radio value="personal_access_token">个人访问令牌（UniConnect 等）</n-radio>
+            </n-space>
+          </n-radio-group>
+        </n-form-item>
+        <n-alert type="info" :show-icon="false">
+          <template v-if="remoteMcpForm.authType === 'personal_access_token'">成员在「连接器 → 详情」分别绑定本人的网关令牌。请勿使用共享令牌。</template>
+          <template v-else>每位成员分别登录授权。</template>
+          初始策略只开放只读工具。保存后再分配给指定成员。
+        </n-alert>
       </n-form>
       <template #footer><n-space><n-button @click="remoteMcpModalShow = false">取消</n-button><n-button type="primary" :loading="remoteMcpSaving" @click="saveRemoteMcp">添加</n-button></n-space></template>
     </n-modal>
@@ -457,7 +469,7 @@ const filteredConnectors = computed(() => {
 
 const remoteMcpModalShow = ref(false)
 const remoteMcpSaving = ref(false)
-const remoteMcpForm = reactive({ name: '', url: '', description: '' })
+const remoteMcpForm = reactive({ name: '', url: '', description: '', authType: 'oauth2' })
 
 const editConnectorShow = ref(false)
 const editConnectorTarget = ref(null)
@@ -524,7 +536,7 @@ async function addPreset(preset) {
 }
 
 function openRemoteMcpModal() {
-  Object.assign(remoteMcpForm, { name: '', url: '', description: '' })
+  Object.assign(remoteMcpForm, { name: '', url: '', description: '', authType: 'oauth2' })
   remoteMcpModalShow.value = true
 }
 
@@ -535,7 +547,7 @@ async function saveRemoteMcp() {
   try { if (new URL(url).protocol !== 'https:') { message.error('地址必须使用 HTTPS'); return } } catch { message.error('地址格式无效'); return }
   remoteMcpSaving.value = true
   try {
-    await api.post('/admin/connectors', { name, description: remoteMcpForm.description.trim(), config: { transport: 'http', url, auth_type: 'oauth2', tool_policy: { mode: 'read_only' } } })
+    await api.post('/admin/connectors', { name, description: remoteMcpForm.description.trim(), config: { transport: 'http', url, auth_type: remoteMcpForm.authType, tool_policy: { mode: 'read_only' } } })
     message.success('已添加；现在可以分配给成员')
     remoteMcpModalShow.value = false
     await loadConnectors()

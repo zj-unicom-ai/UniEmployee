@@ -41,7 +41,7 @@ PYTHONPATH=backend uv run uvicorn app.connectors.zhiying_bridge:from_env \
 
 4. 在 UniConnect 注册指向适配器 `/mcp` 的 Streamable HTTP Gateway，以及可选的 GET `/tickets` REST Tool。REST 输入为空对象，标记 `readOnlyHint=true`。将 **Gateway ID** 填入 `ZHIYING_MCP_AUD`，独立 **REST Tool ID** 填入 `ZHIYING_REST_AUD`，重启适配器。两者均不是 Virtual Server ID。受众未配置时允许发现工具，拒绝数据调用。
 5. 创建受限 Virtual Server，仅关联查询列表、查询详情和可选 REST 列表工具。按团队授权，并为每人签发限定到该服务的网关令牌。最小调用权限见 `scripts/uniconnect/lab.py` 的 scope。关闭共享结果缓存。
-6. 配置 UniEmployee 的 `CONNECTOR_OAUTH_ENCRYPTION_KEY`（持久化 Fernet 密钥）。在「连接器 → 添加远程 MCP」填写 HTTPS 虚拟服务地址 `https://<网关>/servers/<虚拟服务ID>/mcp`，选择「个人访问令牌」，关联员工并分配给成员。成员在「我的连接器 → 详情」绑定本人的网关令牌。只把网关令牌交给 UniEmployee，知应密钥留在适配器侧。令牌失效后重新绑定。
+6. 配置 UniEmployee 的 `CONNECTOR_OAUTH_ENCRYPTION_KEY`（持久化 Fernet 密钥）。在「资源中心 → 连接器 → 自定义添加」填写 HTTPS 虚拟服务地址 `https://<网关>/servers/<虚拟服务ID>/mcp`，选择「个人访问令牌」，关联员工并分配给成员。成员在「连接器 → 详情 → 验证并连接」绑定本人的网关令牌。只把网关令牌交给 UniEmployee，知应密钥留在适配器侧。令牌失效后重新绑定。
 7. 下线时解除连接器和员工的关联，撤销两侧令牌并移除绑定，停止专用适配器。不要删除共享实例上的其他资源。
 
 ## 范围

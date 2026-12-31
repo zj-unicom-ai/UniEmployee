@@ -192,7 +192,7 @@
             {{ selected.desktop_available
               ? '此连接器已分配给你。桌面端接入后可使用你的 UniEmployee 登录会话调用，服务账号凭据继续由服务器保管。'
               : selected.direct_access
-                ? '该连接器已分配给你，但当前桌面代理仅支持远程 OAuth MCP。'
+                ? '该连接器已分配给你，但当前桌面代理仅支持使用 OAuth 或个人访问令牌的远程 MCP。'
                 : '员工配置只开放数字员工使用。若要从桌面应用调用，请管理员单独分配此连接器给你。' }}
           </p>
         </section>
