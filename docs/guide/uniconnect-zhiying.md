@@ -1,49 +1,68 @@
 # 通过 UniConnect 查询本人的知应工单
 
-两人可以使用同一个数字员工和同一个 Virtual Server。用户在 UniEmployee 绑定自己的 **UniConnect 个人令牌**。UniConnect 使用专用密钥签发身份声明。只读适配器校验该声明，按签名中的 `id` 选取知应个人密钥，用 `/api/me` 核对用户名，再查询知应。最终数据权限由知应执行。
+同一个数字员工和同一个虚拟服务可以供多人使用。成员只需在 UniEmployee 绑定一次自己的**知应个人密钥**。服务端根据登录态确定租户和用户，自动创建隔离的网关身份及令牌。知应按自己的访问规则返回数据。
 
-## 在本机复验
+## 成员操作
 
-需要 Docker Desktop（容器可通过 host.docker.internal 访问宿主机回环地址）、Node.js 24+ 和已安装依赖的知应源码。在 UniEmployee 根目录执行
+1. 在员工对话页选择「前往绑定」，或在「连接器」找到知应工单并选择「立即绑定」。
+2. 打开知应「Agent 接入中心」，用自己的账号创建个人密钥。仅在绑定表单粘贴，勿发到聊天中。
+3. 选择「验证账号」，核对姓名、用户名和部门后「确认绑定」。选择「返回对话」查询工单。
+4. 更换密钥时重新绑定。在「详情」解除绑定会移除平台凭据。若要彻底作废知应密钥，还需在知应撤销。
 
-```sh
-ZHIYING_DIR="$HOME/coding/kefu--demo" UE_ZHIYING_LAB=1 PYTHONPATH=backend \
-  uv run python -m pytest tests/test_uniconnect_identity.py -v
-```
+自研客户端可复用相同的 UniEmployee 登录态。调用 `GET /api/connectors` 查找 `auth_methods` 含 `zhiying` 的连接器。向 `POST /api/connectors/{id}/zhiying` 提交 `{"token":"<个人密钥>"}` 获取账号预览，用户确认后再提交同一密钥和字符串字段 `confirm_id`（预览的 `account.id`）。解除绑定调用 `DELETE /api/connectors/{id}/oauth`。后续聊天和桌面端工具调用都只携带平台会话，无需传业务用户 ID 或网关令牌。
 
-测试使用临时 catalog、ContextForge v1.1.3 容器和知应的真实 `makeApp(":memory:")`，不加载日常工单。创建两名非管理员和两张虚构工单，签发限定到同一个虚拟服务的一天期网关令牌。通过个人令牌绑定处理函数和数字员工工具装配逻辑调用。测试将连接器 HTTPS 地址替换为临时回环端口，无需 LLM。临时服务只包含测试资源，使用 public 可见范围便于两个测试账号共享。勿将测试注册脚本用于已有网关。
+## 管理员部署
 
-核对以下结果
+本次按独立的 UniConnect / ContextForge v1.1.3 实例验证。仅开放工单列表和详情。部署前准备以下配置。
 
-- 林晓和李四并发查询，REST 和 MCP 各自只返回本人的工单。
-- 李四可以查询自己的详情，林晓查询该编号失败。误配另一人的知应密钥也失败。
-- 未签名的用户头、错误签名、过期、错误受众和重复声明被拒绝。
-- 撤销林晓的知应密钥后，两种查询都失败。李四继续正常使用。
+| 配置 | 使用位置 | 用途 |
+| --- | --- | --- |
+| `ZHIYING_URL` | 平台、适配器 | 知应服务根地址，使用 HTTPS，单机实验可用 HTTP 127.0.0.1 |
+| `ZHIYING_PUBLIC_URL` | 平台 | 可选，成员浏览器访问知应的地址，默认同上 |
+| `CONNECTOR_OAUTH_ENCRYPTION_KEY` | 平台、适配器 | 同一持久化 Fernet 密钥，生成方法见 .env.example。已有部署保留原值 |
+| `UNICONNECT_ZHIYING_MCP_URL` | 平台、适配器 | 只读虚拟服务的完整地址 `https://<网关>/servers/<虚拟服务ID>/mcp` |
+| `UNICONNECT_READER_ROLE_ID` | 平台 | 专用全局角色 ID，无继承，仅含 `servers.read`、`servers.use`、`tools.read`、`tools.execute` |
+| `UNICONNECT_SESSION_FILE` | 仅平台 | 受保护的绝对路径，文件内容仅含网关管理员登录会话 access_token，无 Bearer 前缀，权限 0400 或 0600 |
+| `IDENTITY_CLAIMS_SECRET` | 网关、适配器 | 独立的身份声明签名密钥，至少 32 个随机字节，不复用登录密钥 |
+| `ZHIYING_MCP_AUD`、`ZHIYING_REST_AUD` | 仅适配器 | 分别填写上游 Gateway ID、独立 REST Tool ID |
 
-## 接入独立的测试环境
-
-1. 使用受控的 UniConnect 实例。配置 `IDENTITY_CLAIMS_SECRET` 为随机且独立于网关登录密钥的强密钥（例如 32 字节随机值的十六进制串），仅向受信任的验签服务分发。专用实例可设 `IDENTITY_PROPAGATION_ENABLED=true`、`IDENTITY_SIGN_CLAIMS=true`、`IDENTITY_PROPAGATION_MODE=headers`。共享实例应单独配置受信任的 Gateway，避免把身份发送给无关服务。独立 REST Tool 使用全局配置，共享实例未隔离时只接 MCP。
-2. 在独立进程中注入相同签名密钥、`ZHIYING_URL`（如 http://127.0.0.1:3917）及 `ZHIYING_BINDINGS`（受保护的绝对路径）。绑定文件按网关签名中的稳定用户 ID 索引。测试实例的 ID 为账号邮箱。凭证由用户在知应「Agent 接入中心」单独签发。文件由密钥管理系统挂载，权限 0400 或 0600，放在代码库和员工工作区之外。每次调用重新读取，支持轮换。示意结构如下。
-
-```json
-{
-  "alice@example.com": {"username": "linxiao", "token": "<林晓的知应个人密钥>"},
-  "bob@example.com": {"username": "lisi", "token": "<李四的知应个人密钥>"}
-}
-```
-
-3. 启动适配器。仅允许网关通过受保护的内网 TLS 代理访问，不公开服务端口。保留 SSRF 防护，只允许受控目的地址。
+1. 在专用网关开启 `IDENTITY_PROPAGATION_ENABLED=true`、`IDENTITY_SIGN_CLAIMS=true`、`IDENTITY_PROPAGATION_MODE=headers`。只允许受信任的上游地址，保留 SSRF 防护，关闭跨用户结果缓存。使用受限网络隔离专用网关。实验脚本中的 public 可见范围仅用于一次性容器。
+2. 平台正常启动时自动建表。适配器使用同一 catalog 数据库和加密密钥，需要读取用户、员工、授权、绑定信息并更新授权状态。在独立进程下启动，只允许网关通过内网 TLS 代理访问。适配器进程不挂载管理会话文件。首次可以先不设受众及虚拟服务地址，完成工具发现后再补齐。
 
 ```sh
-PYTHONPATH=backend uv run uvicorn app.connectors.zhiying_bridge:from_env \
+PYTHONPATH=backend uv run uvicorn app.connectors.zhiying_bridge:managed_app \
   --factory --host 127.0.0.1 --port 9391 --workers 1
 ```
 
-4. 在 UniConnect 注册指向适配器 `/mcp` 的 Streamable HTTP Gateway，以及可选的 GET `/tickets` REST Tool。REST 输入为空对象，标记 `readOnlyHint=true`。将 **Gateway ID** 填入 `ZHIYING_MCP_AUD`，独立 **REST Tool ID** 填入 `ZHIYING_REST_AUD`，重启适配器。两者均不是 Virtual Server ID。受众未配置时允许发现工具，拒绝数据调用。
-5. 创建受限 Virtual Server，仅关联查询列表、查询详情和可选 REST 列表工具。按团队授权，并为每人签发限定到该服务的网关令牌。最小调用权限见 `scripts/uniconnect/lab.py` 的 scope。关闭共享结果缓存。
-6. 配置 UniEmployee 的 `CONNECTOR_OAUTH_ENCRYPTION_KEY`（持久化 Fernet 密钥）。在「资源中心 → 连接器 → 自定义添加」填写 HTTPS 虚拟服务地址 `https://<网关>/servers/<虚拟服务ID>/mcp`，选择「个人访问令牌」，关联员工并分配给成员。成员在「连接器 → 详情 → 验证并连接」绑定本人的网关令牌。只把网关令牌交给 UniEmployee，知应密钥留在适配器侧。令牌失效后重新绑定。
-7. 下线时解除连接器和员工的关联，撤销两侧令牌并移除绑定，停止专用适配器。不要删除共享实例上的其他资源。
+3. 注册指向适配器 `/mcp` 的 Streamable HTTP Gateway，可选注册 GET `/tickets` REST Tool，输入为空对象，标记 `readOnlyHint=true`、`destructiveHint=false`。前者调用知应 MCP，后者调用知应 HTTP API。将这两类只读工具关联到专用虚拟服务，确保新建读者有访问权限。把 Gateway 和 REST 工具各自的 ID 填入对应受众。未配置受众的路径拒绝数据调用。
+4. 创建表中所述读者角色，挂载平台专用管理会话。该版本代他人建账号、授权和签发令牌依赖管理员登录会话。用密钥管理系统在过期前原子更新文件，进程每次管理操作都会重读。禁止将会话写入连接器配置、员工工作区或日志。确保员工的文件工具、Shell、沙箱及其他进程无权读取服务端秘密。会话过期将影响新绑定、续期和远端回收。
+5. 补齐配置并重启适配器和平台。在「资源中心 → 连接器 → 自定义添加」选择「知应工单（用户自助绑定）」，将连接器关联到员工，给成员分配员工。桌面端直接调用工具还需把连接器直接分配给成员。已有个人令牌连接器不会自动迁移，切换后需成员自行绑定。
+6. 保持调度器运行。若关闭 `AUTOMATIONS_DISABLED` 所控制的调度功能，后台不会定时重试回收。可检查 catalog 表 `connector_token_revocations` 的积压数量，恢复会话后等待调度重试。下线前先解除授权并确认队列清空。
 
-## 范围
+## 绑定与撤销
 
-当前为只读试点。授权依据是用户持有的网关令牌，未做企业 SSO 自动换票或 UniEmployee 与网关账号同人校验。绑定表需由管理员维护，禁止多人共享同一网关令牌或知应密钥。不同租户使用独立实例、密钥与绑定表。防重放记录在单进程内存中，重启即丢失，水平扩容前需共享原子存储。工具仅开放列表和详情。其他第三方 API 的凭证格式、字段映射与权限校验需要相应适配。
+- 平台在预览和确认时都用知应 `/api/me` 核对账号。以租户、平台用户、连接器为主键，同一知应实例中的一个业务账号在该 catalog 只能绑定一次。持有密钥并确认账号是本期依据，未与企业 SSO 做同人比对。
+- 网关为每次绑定创建随机的非管理员身份，令牌限定到该虚拟服务，有效期 7 天，第 6 天后首次使用自动换发。平台分别加密保存业务密钥和网关授权，换绑切断旧身份。网关返回 401 或知应拒绝密钥时要求重新绑定。
+- 适配器校验签名、签发方、受众、有效期和一次性声明 ID，再按签名中的身份查询当前授权。每次查询前还会核对知应账号 ID 和用户名。不会降级到共享账号。防重放记录保存在单进程内存，重启会丢失，多实例部署前需共享原子存储。
+- 解绑、删除或停用用户会移除本地映射，远端撤销失败时留在队列重试。旧网关账号停用后保留。撤回全部分配后拒绝查询，用户仍可移除自己的凭据。
+
+## 本机复验
+
+准备 Docker Desktop、Node.js 24+、已安装依赖的知应源码。容器需能通过 host.docker.internal 访问宿主机测试服务。在 UniEmployee 根目录执行
+
+```sh
+ZHIYING_DIR="$HOME/coding/kefu--demo" UE_ZHIYING_LAB=1 PYTHONPATH=backend \
+  uv run python -m pytest tests/test_uniconnect_identity.py tests/test_zhiying_self_service.py -v
+```
+
+默认使用确定性的测试模型，其他服务走真实调用。若需实际模型与浏览器，在安装 Python Playwright 和 Chromium 后构建前端，配置支持工具调用的模型，再运行
+
+```sh
+(cd frontend && npx vite build)
+UE_DESK_BROWSER=1 UE_LIVE_MODEL=1 UE_ZHIYING_LAB=1 PYTHONPATH=backend \
+  uv run python -m pytest tests/test_uniconnect_identity.py tests/test_zhiying_self_service.py -v
+```
+
+测试使用临时 catalog、一次性网关和知应 `makeApp(":memory:")`，创建两名测试用户与两张虚构工单。验证浏览器登录、绑定、对话与解绑，桌面端直接运行真实 MCP 处理模块，不启动桌面窗口。另覆盖并发隔离、越权详情、重复绑定、续期、换绑、撤销、停用和管理会话不可用后的重试。
+
+已有个人网关令牌接入仍可使用 `zhiying_bridge:from_env`，通过受保护的 `ZHIYING_BINDINGS` JSON 文件按网关签名用户 ID 映射到 `{"username":"<用户名>","token":"<知应密钥>"}`。自助绑定使用 `managed_app`，无需维护该文件。其他第三方服务仍需适配各自的密钥验证、数据范围和接口。

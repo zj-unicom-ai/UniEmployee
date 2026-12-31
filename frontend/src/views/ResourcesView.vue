@@ -200,18 +200,20 @@
     <n-modal v-model:show="remoteMcpModalShow" preset="card" title="添加远程 MCP" style="width:560px;max-width:92vw">
       <n-form label-placement="top" size="small">
         <n-form-item label="连接器名称"><n-input v-model:value="remoteMcpForm.name" placeholder="例如 Notion、Linear 或内部知识库" /></n-form-item>
-        <n-form-item label="MCP 地址"><n-input v-model:value="remoteMcpForm.url" placeholder="https://mcp.example.com/mcp" /></n-form-item>
+        <n-form-item v-if="remoteMcpForm.authType !== 'uniconnect_zhiying'" label="MCP 地址"><n-input v-model:value="remoteMcpForm.url" placeholder="https://mcp.example.com/mcp" /></n-form-item>
         <n-form-item label="说明"><n-input v-model:value="remoteMcpForm.description" type="textarea" :rows="2" /></n-form-item>
         <n-form-item label="用户认证">
           <n-radio-group v-model:value="remoteMcpForm.authType">
             <n-space>
+              <n-radio value="uniconnect_zhiying">知应工单（用户自助绑定）</n-radio>
               <n-radio value="oauth2">OAuth 2.0 授权</n-radio>
               <n-radio value="personal_access_token">个人访问令牌（UniConnect 等）</n-radio>
             </n-space>
           </n-radio-group>
         </n-form-item>
         <n-alert type="info" :show-icon="false">
-          <template v-if="remoteMcpForm.authType === 'personal_access_token'">成员在「连接器 → 详情」分别绑定本人的网关令牌。请勿使用共享令牌。</template>
+          <template v-if="remoteMcpForm.authType === 'uniconnect_zhiying'">使用服务器预设的知应虚拟服务。成员只需验证知应个人密钥，系统自动维护网关授权。</template>
+          <template v-else-if="remoteMcpForm.authType === 'personal_access_token'">成员在「连接器 → 详情」分别绑定本人的网关令牌。请勿使用共享令牌。</template>
           <template v-else>每位成员分别登录授权。</template>
           初始策略只开放只读工具。保存后再分配给指定成员。
         </n-alert>
@@ -493,7 +495,7 @@ async function loadConnectors() {
         if (setup.oauth_enabled && !setup.callback_url) missing.push('回调地址')
         if (setup.oauth_enabled && !setup.configured) missing.push('OAuth App')
         return { ...item, setupType: missing.length ? 'warning' : 'info',
-          setupLabel: !setup.oauth_enabled ? '无需个人 OAuth' : missing.length ? `待配置：${missing.join('、')}` : '可发起授权（未验证连通性）' }
+          setupLabel: setup.managed_desk ? '知应自助绑定' : !setup.oauth_enabled ? '无需个人 OAuth' : missing.length ? `待配置：${missing.join('、')}` : '可发起授权（未验证连通性）' }
       } catch {
         return { ...item, setupType: 'warning', setupLabel: '配置状态读取失败' }
       }
@@ -542,11 +544,15 @@ function openRemoteMcpModal() {
 
 async function saveRemoteMcp() {
   const name = remoteMcpForm.name.trim()
-  const url = remoteMcpForm.url.trim()
-  if (!name || !url) { message.warning('请填写名称和地址'); return }
-  try { if (new URL(url).protocol !== 'https:') { message.error('地址必须使用 HTTPS'); return } } catch { message.error('地址格式无效'); return }
+  let url = remoteMcpForm.url.trim()
+  const managed = remoteMcpForm.authType === 'uniconnect_zhiying'
+  if (!name) { message.warning('请填写连接器名称'); return }
+  if (!managed) {
+    try { if (new URL(url).protocol !== 'https:') { message.error('地址必须使用 HTTPS'); return } } catch { message.error('地址格式无效'); return }
+  }
   remoteMcpSaving.value = true
   try {
+    if (managed) url = (await api.get('/connectors/managed/zhiying/settings')).data.url
     await api.post('/admin/connectors', { name, description: remoteMcpForm.description.trim(), config: { transport: 'http', url, auth_type: remoteMcpForm.authType, tool_policy: { mode: 'read_only' } } })
     message.success('已添加；现在可以分配给成员')
     remoteMcpModalShow.value = false

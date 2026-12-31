@@ -65,13 +65,16 @@ def uses_personal_token(config: dict) -> bool:
 
 
 def uses_user_credentials(config: dict | None) -> bool:
-    return is_oauth_config(config) or uses_personal_token(config or {})
+    return is_oauth_config(config) or uses_personal_token(config or {}) or (config or {}).get("auth_type") == "uniconnect_zhiying"
 
 
 def validate_connector_config(config: Any) -> None:
     """Reject malformed configs and secrets that would otherwise be stored in plaintext."""
     if not isinstance(config, dict):
         raise OAuthError("连接器 config 必须是 JSON 对象。")
+    if config.get("auth_type") == "uniconnect_zhiying":
+        from app.connectors import uniconnect
+        uniconnect.validate(config)
     if config.get("auth_type") == "personal_access_token":
         try:
             url = urlparse(str(config.get("url", "")))
@@ -105,6 +108,8 @@ def configuration_signature(config: dict[str, Any] | None) -> str:
 def clear_connector(connector_id: str) -> None:
     """Remove OAuth client registrations, pending flows, and user grants."""
     con = _conn()
+    from app.connectors.uniconnect import detach
+    detach(con, "connector_id=?", (connector_id,))
     con.execute("DELETE FROM connector_oauth_clients WHERE connector_id=?", (connector_id,))
     con.execute("DELETE FROM connector_oauth_states WHERE connector_id=?", (connector_id,))
     con.execute("DELETE FROM connector_oauth_connections WHERE connector_id=?", (connector_id,))
@@ -976,6 +981,8 @@ def runtime_connection_usable(status: dict[str, Any]) -> bool:
 
 def disconnect(connector_id: str, user_id: str, tenant_id: str) -> bool:
     con = _conn()
+    from app.connectors.uniconnect import detach, WHERE
+    detach(con, WHERE, (connector_id, user_id, tenant_id))
     result = con.execute(
         "DELETE FROM connector_oauth_connections WHERE connector_id=? AND user_id=? AND tenant_id=?",
         (connector_id, user_id, tenant_id),
@@ -1023,12 +1030,18 @@ async def _refresh_credentials(
     *,
     force: bool = False,
     previous_access_token: str | None = None,
+    request_url: httpx.URL | None = None,
 ) -> str:
     key = (tenant_id, user_id, connector_id)
     lock = _refresh_locks.setdefault(key, asyncio.Lock())
     async with lock:
         credentials, _ = _connection_credentials(connector_id, user_id, tenant_id)
         access = str(credentials.get("access_token") or "")
+        if credentials.get("credential_type") == "uniconnect_zhiying":
+            from app.connectors.uniconnect import access_token, endpoint
+            if request_url != httpx.URL(endpoint()):
+                raise OAuthReauthorizationRequired("知应网关地址已变更，请重新加载连接器。")
+            return await access_token((connector_id, user_id, tenant_id), credentials, force, previous_access_token)
         if credentials.get("credential_type") in {"github_pat", "personal_access_token"}:
             if not access:
                 raise OAuthReauthorizationRequired("个人访问令牌缺失，请重新连接。")
@@ -1108,7 +1121,7 @@ class _ConnectorBearerAuth(httpx.Auth):
 
     async def async_auth_flow(self, request: httpx.Request):
         token = await _refresh_credentials(
-            self.connector_id, self.user_id, self.tenant_id
+            self.connector_id, self.user_id, self.tenant_id, request_url=request.url
         )
         request.headers["Authorization"] = f"Bearer {token}"
         response = yield request
@@ -1116,7 +1129,7 @@ class _ConnectorBearerAuth(httpx.Auth):
             await response.aread()
             token = await _refresh_credentials(
                 self.connector_id, self.user_id, self.tenant_id,
-                force=True, previous_access_token=token,
+                force=True, previous_access_token=token, request_url=request.url,
             )
             request.headers["Authorization"] = f"Bearer {token}"
             yield request

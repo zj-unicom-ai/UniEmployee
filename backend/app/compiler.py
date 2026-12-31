@@ -441,8 +441,19 @@ async def _assemble_tools(spec: EmployeeSpec, checkpointer=None,
         for name, cfg in spec.mcp_servers.items():
             ensure_connector_allowed(name)
             cfg = dict(cfg)
-            connector_tool_policies[name] = cfg.pop("tool_policy", None)
             from app.connectors import oauth as connector_oauth
+            if cfg.get("auth_type") == "uniconnect_zhiying":
+                try:
+                    connector_oauth.validate_connector_config(cfg)
+                except connector_oauth.OAuthError:
+                    continue
+                if not user_id:
+                    continue
+                tenant = (_users.get_user(user_id) or {}).get("tenant_id")
+                status = connector_oauth.connection_status(name, user_id, tenant)
+                if not connector_oauth.runtime_connection_usable(status):
+                    continue
+            connector_tool_policies[name] = cfg.pop("tool_policy", None)
             if cfg.get("auth_type") == "personal_access_token":
                 connector_oauth.validate_connector_config(cfg)
             cfg.pop("allow_personal_access_token", None)

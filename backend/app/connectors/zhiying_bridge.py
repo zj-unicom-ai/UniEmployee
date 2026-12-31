@@ -60,7 +60,7 @@ class IdentityVerifier:
         return claims["id"]
 
 
-def create_app(base, secret, bindings, audiences):
+def create_app(base, secret, bindings, audiences, *, managed=False):
     url = urlsplit(base)
     if (
         url.scheme != "https"
@@ -78,21 +78,31 @@ def create_app(base, secret, bindings, audiences):
 
     def resolve(request, route):
         principal = verifier.verify(request.headers.get(HEADER), audiences.get(route))
-        entry = bindings().get(principal)
+        entry = bindings(principal) if managed else bindings().get(principal)
         if not entry or not entry.get("username") or not entry.get("token"):
             raise PermissionError
-        return entry
+        return principal, entry
 
     async def query(request, route, tool=None, arguments=None):
-        entry = resolve(request, route)
+        principal, entry = resolve(request, route)
         async with httpx.AsyncClient(
             headers={"Authorization": "Bearer " + entry["token"]},
             trust_env=False,
             timeout=10,
         ) as client:
             me = await client.get(base + "/api/me")
-            if me.status_code != 200 or me.json().get("username") != entry["username"]:
-                raise PermissionError
+            if me.status_code not in (200, 401, 403):
+                me.raise_for_status()
+            if (
+                me.status_code != 200
+                or me.json().get("username") != entry["username"]
+                or (managed and str(me.json().get("id")) != entry["id"])
+            ):
+                if managed:
+                    from app.connectors.uniconnect import invalidate
+
+                    invalidate(principal)
+                raise PermissionError("知应授权已失效，请在连接器中重新绑定。")
             if route == "rest":
                 result = await client.get(base + "/api/tickets")
                 result.raise_for_status()
@@ -129,6 +139,19 @@ def create_app(base, secret, bindings, audiences):
         )
 
     return server.streamable_http_app()
+
+
+def managed_app():
+    """Dedicated adapter process with catalog access and no management session."""
+    from app.connectors import uniconnect
+
+    return create_app(
+        uniconnect.trusted_url("ZHIYING_URL"),
+        os.environ["IDENTITY_CLAIMS_SECRET"],
+        uniconnect.lookup,
+        {k: os.getenv("ZHIYING_" + k.upper() + "_AUD") for k in ("rest", "mcp")},
+        managed=True,
+    )
 
 
 def from_env():

@@ -161,6 +161,9 @@ async def _close_mcp_client(client) -> None:
     if exit_method is not None:
         try:
             await exit_method(None, None, None)
+        except NotImplementedError:
+            # Stateless MultiServerMCPClient versions retain a disabled context-manager API.
+            return
         except Exception as e:
             print(f"[mcp] 关闭 MCP client 失败（__aexit__）：{type(e).__name__}: {e}")
 

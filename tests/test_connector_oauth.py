@@ -109,7 +109,8 @@ def test_oauth_bearer_auth_retries_401_with_replayable_request_body(monkeypatch)
     token_calls = []
 
     async def fake_refresh(connector_id, user_id, tenant_id, *, force=False,
-                           previous_access_token=None):
+                           previous_access_token=None, request_url=None):
+        assert request_url == httpx.URL("https://mcp.example.test/mcp")
         token_calls.append((force, previous_access_token))
         return "access-refreshed" if force else "access-old"
 

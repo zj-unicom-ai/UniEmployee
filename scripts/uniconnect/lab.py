@@ -14,12 +14,13 @@ from pathlib import Path
 
 import httpx
 import uvicorn
+from app.connectors.uniconnect import gateway_password
 from app.connectors.zhiying_bridge import create_app
 
 
 @contextmanager
 def gateway():
-    password = secrets.token_hex(24) + "!Az8"
+    password = gateway_password()
     secret = secrets.token_hex(32)
     image = "ghcr.io/ibm/mcp-context-forge:v1.1.3"
 
@@ -38,8 +39,8 @@ def gateway():
     )
     ip = str(ipaddress.IPv4Address(hosts.split()[0]))
     env = dict(
-        DEFAULT_USER_PASSWORD=secrets.token_hex(24) + "!Az8",
-        BASIC_AUTH_PASSWORD=secrets.token_hex(24) + "!Az8",
+        DEFAULT_USER_PASSWORD=gateway_password(),
+        BASIC_AUTH_PASSWORD=gateway_password(),
         PLATFORM_ADMIN_PASSWORD=password,
         JWT_SECRET_KEY=secrets.token_hex(40),
         AUTH_ENCRYPTION_SECRET=secrets.token_hex(32),
@@ -117,7 +118,7 @@ def create_users(c, server_id):
     tokens = {}
     for name in ["linxiao", "lisi"]:
         email = name + "@example.com"
-        creds = dict(email=email, password=secrets.token_hex(20) + "!Az8")
+        creds = dict(email=email, password=gateway_password())
         post(
             "/v1/auth/email/admin/users",
             dict(
@@ -212,12 +213,26 @@ def desk():
 
 
 @contextmanager
-def bridge(base, secret, bindings, audiences):
-    app = create_app(base, secret, lambda: bindings, audiences)
+def bridge(base, secret, bindings, audiences, *, managed=False):
+    app = create_app(
+        base,
+        secret,
+        bindings if managed else lambda: bindings,
+        audiences,
+        managed=managed,
+    )
+    with serve(app) as port:
+        yield port
+
+
+@contextmanager
+def serve(app, lifespan="auto"):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         server = uvicorn.Server(
-            uvicorn.Config(app, log_level="warning", access_log=False)
+            uvicorn.Config(
+                app, log_level="warning", access_log=False, lifespan=lifespan
+            )
         )
         thread = threading.Thread(
             target=server.run, kwargs={"sockets": [sock]}, daemon=True
@@ -228,6 +243,7 @@ def bridge(base, secret, bindings, audiences):
                 if server.started:
                     break
                 time.sleep(0.05)
+            assert server.started
             yield sock.getsockname()[1]
         finally:
             server.should_exit = True

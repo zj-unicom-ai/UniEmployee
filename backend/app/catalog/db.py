@@ -77,6 +77,13 @@ def init():
       PRIMARY KEY(tenant_id, user_id, connector_id));
     CREATE INDEX IF NOT EXISTS idx_user_connector_assignments_connector
       ON user_connector_assignments(tenant_id, connector_id);
+    CREATE TABLE IF NOT EXISTS connector_user_bindings(
+      connector_id TEXT NOT NULL, user_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
+      principal TEXT NOT NULL UNIQUE, token_id TEXT NOT NULL, endpoint TEXT NOT NULL,
+      desk_url TEXT NOT NULL, external_id TEXT NOT NULL, business_ciphertext TEXT NOT NULL,
+      PRIMARY KEY(connector_id,user_id,tenant_id), UNIQUE(desk_url,external_id));
+    CREATE TABLE IF NOT EXISTS connector_token_revocations(
+      token_id TEXT PRIMARY KEY, endpoint TEXT NOT NULL, principal TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS connector_oauth_clients(
       connector_id TEXT PRIMARY KEY, issuer TEXT NOT NULL, resource TEXT,
       metadata_json TEXT NOT NULL, client_id TEXT NOT NULL,

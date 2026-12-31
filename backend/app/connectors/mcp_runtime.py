@@ -59,7 +59,7 @@ def _server_config(
     if transport not in {"http", "streamable_http", "sse"}:
         raise oauth.OAuthError("远程 MCP 连接器必须使用 HTTP、Streamable HTTP 或 SSE。")
     url = str(config.get("url") or "").strip()
-    if not url.startswith("https://"):
+    if not url.startswith("https://") and config.get("auth_type") != "uniconnect_zhiying":
         raise oauth.OAuthError("远程 MCP 地址必须使用 HTTPS。")
 
     policy = config.get("tool_policy") if isinstance(config.get("tool_policy"), dict) else {}
@@ -82,11 +82,15 @@ async def connector_tools(
     tenant_id: str,
     *,
     bearer_token: str | None = None,
+    managed: bool = False,
 ) -> tuple[Any, list[Any], dict[str, Any]]:
     """Return MCP client, discovered tools and connector tool policy."""
     connector = resources.get_connector(connector_id)
     if not connector:
         raise oauth.OAuthError("连接器不存在或已停用。")
+    if managed:
+        from app.connectors.uniconnect import validate
+        validate(connector.get("config"))
     server, policy = _server_config(connector, user_id, tenant_id, bearer_token)
     client = MultiServerMCPClient({connector_id: server})
     tools = await client.get_tools(server_name=connector_id)
