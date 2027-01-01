@@ -1,4 +1,4 @@
-"""Managed 知应 binding. The catalog is authoritative; no caller-selected gateway or identity."""
+"""Managed UniConnect binding. The catalog is authoritative; no caller-selected gateway or identity."""
 
 from __future__ import annotations
 
@@ -17,9 +17,11 @@ from urllib.parse import urlsplit
 import httpx
 
 from app import catalog
-from app.connectors import oauth
+from app.connectors import oauth, providers
 
 MODE = "uniconnect_zhiying"
+GENERIC = "uniconnect_rest"
+MODES = (MODE, GENERIC)
 PERMISSIONS = ["servers.read", "servers.use", "tools.read", "tools.execute"]
 WHERE = "connector_id=? AND user_id=? AND tenant_id=?"
 log = logging.getLogger(__name__)
@@ -54,14 +56,33 @@ def endpoint():
     return url
 
 
+def gateway_base():
+    base = trusted_url("UNICONNECT_BASE_URL") if os.getenv("UNICONNECT_BASE_URL") else endpoint().split("/servers/")[0]
+    if os.getenv("UNICONNECT_ZHIYING_MCP_URL") and endpoint().split("/servers/")[0] != base:
+        raise oauth.OAuthError("请为同一网关配置管理会话。")
+    return base
+
+
+def profile_for(cid):
+    config = (catalog.get_connector(cid) or {}).get("config") or {}
+    validate(config)
+    return providers.resolve(config["url"]) if config["auth_type"] == GENERIC else None
+
+
+def target(cid):
+    profile = profile_for(cid)
+    return profile.endpoint if profile else endpoint()
+
+
 def validate(config):
+    generic = config.get("auth_type") == GENERIC
     if config != {
-        "url": endpoint(),
-        "auth_type": MODE,
+        "url": providers.resolve(config.get("url")).endpoint if generic else endpoint(),
+        "auth_type": GENERIC if generic else MODE,
         "transport": "http",
         "tool_policy": {"mode": "read_only"},
     }:
-        raise oauth.OAuthError("知应连接器必须使用服务端配置的只读 UniConnect 服务。")
+        raise oauth.OAuthError("托管连接器必须使用服务端配置的只读 UniConnect 服务。")
 
 
 def authorized(key):
@@ -75,7 +96,7 @@ def authorized(key):
     ):
         return False
     cfg = (catalog.get_connector(cid) or {}).get("config")
-    if not cfg or cfg.get("auth_type") != MODE:
+    if not cfg or cfg.get("auth_type") not in MODES:
         return False
     validate(cfg)
     if catalog.is_connector_assigned_to_user(cid, uid, tenant):
@@ -123,7 +144,7 @@ def admin():
         if not session or any(ch.isspace() for ch in session):
             raise oauth.OAuthError("UniConnect 管理会话文件格式无效。")
     return httpx.AsyncClient(
-        base_url=endpoint().split("/servers/")[0] + "/v1/",
+        base_url=gateway_base() + "/v1/",
         headers={"Authorization": "Bearer " + session},
         trust_env=False,
         timeout=15,
@@ -173,7 +194,7 @@ async def drain():
             for row in rows:
                 if (
                     row["endpoint"].split("/servers/")[0]
-                    != endpoint().split("/servers/")[0]
+                    != gateway_base()
                 ):
                     continue
                 tid = row["token_id"]
@@ -207,8 +228,8 @@ async def drain():
         log.warning("UniConnect 回收未完成，将重试")
 
 
-async def issue(client, principal):
-    server = endpoint().split("/")[-2]
+async def issue(client, principal, url):
+    server = url.split("/")[-2]
     r = await client.post(
         "tokens",
         json={
@@ -225,9 +246,9 @@ async def issue(client, principal):
     return meta["id"], data["access_token"]
 
 
-def grant(token):
+def grant(token, mode):
     return {
-        "credential_type": MODE,
+        "credential_type": mode,
         "access_token": token,
         "expires_at": int(time.time()) + 6 * 86400,
     }
@@ -249,11 +270,12 @@ def account(key):
 
 
 async def bind(key, token, expected_id):
-    info = await inspect_key(token)
+    profile = profile_for(key[0])
+    info = await profile.inspect(token) if profile else await inspect_key(token)
     if info["id"] != expected_id or not authorized(key):
         raise oauth.OAuthError("账号或授权发生变化，请重新验证。")
-    url = endpoint()
-    base = trusted_url("ZHIYING_URL")
+    url = profile.endpoint if profile else endpoint()
+    base = profile.base if profile else trusted_url("ZHIYING_URL")
     principal = "ue-" + uuid.uuid4().hex + "@example.com"
     business = oauth._seal({"account": info, "token": token, "principal": principal})
     role = os.environ["UNICONNECT_READER_ROLE_ID"]
@@ -268,7 +290,7 @@ async def bind(key, token, expected_id):
             owner
             and (owner["connector_id"], owner["user_id"], owner["tenant_id"]) != key
         ):
-            raise oauth.OAuthError("该知应账号已绑定，请先解除原绑定。")
+            raise oauth.OAuthError("该业务账号已绑定，请先解除原绑定。")
     created = False
     tid = "pending-" + uuid.uuid4().hex
     try:
@@ -282,7 +304,7 @@ async def bind(key, token, expected_id):
                 or set(role_info.get("permissions", [])) != set(PERMISSIONS)
             ):
                 raise oauth.OAuthError(
-                    "知应读者角色必须只包含虚拟服务和工具的读取、调用权限。"
+                    "网关读者角色必须只包含虚拟服务和工具的读取、调用权限。"
                 )
             r = await client.post(
                 "auth/email/admin/users",
@@ -301,17 +323,17 @@ async def bind(key, token, expected_id):
                 json={"role_id": role, "scope": "global"},
             )
             r.raise_for_status()
-            tid, access = await issue(client, principal)
+            tid, access = await issue(client, principal, url)
         from app.connectors.mcp_runtime import connector_tools, visible_tools
 
         _, tools, policy = await connector_tools(
             *key, bearer_token=access, managed=True
         )
-        if not visible_tools(tools, policy) or not authorized(key):
+        if not visible_tools(tools, policy) or not authorized(key) or target(key[0]) != url:
             raise oauth.OAuthError("网关没有可用的只读工具或授权已撤销。")
         # Never let a superseded gateway identity read the new account.
         now = time.strftime("%Y-%m-%d %H:%M:%S")
-        auth = grant(access)
+        auth = grant(access, GENERIC if profile else MODE)
         with transaction() as con:
             detach(con, WHERE, key)
             con.execute(
@@ -334,18 +356,18 @@ async def bind(key, token, expected_id):
 
 async def access_token(key, credentials, force, previous):
     row = binding(key)
-    if not row or not authorized(key) or row["endpoint"] != endpoint():
-        raise oauth.OAuthReauthorizationRequired("当前知应授权不可用。")
+    if not row or not authorized(key) or row["endpoint"] != target(key[0]):
+        raise oauth.OAuthReauthorizationRequired("当前业务授权不可用。")
     current = credentials["access_token"]
     if force and previous == current:
         # An explicit gateway rejection must not grant a replacement credential.
         invalidate(row["principal"])
-        raise oauth.OAuthReauthorizationRequired("网关授权已失效，请重新绑定知应。")
+        raise oauth.OAuthReauthorizationRequired("网关授权已失效，请重新绑定账号。")
     if credentials["expires_at"] > time.time():
         return current
     async with admin() as c:
-        tid, access = await issue(c, row["principal"])
-    auth = grant(access)
+        tid, access = await issue(c, row["principal"], row["endpoint"])
+    auth = grant(access, credentials["credential_type"])
     with transaction() as con:
         changed = con.execute(
             "UPDATE connector_user_bindings SET token_id=? WHERE token_id=? AND principal=?",
@@ -366,7 +388,7 @@ async def access_token(key, credentials, force, previous):
     return access
 
 
-def lookup(principal):
+def lookup(principal, profile=None):
     """Only the signed adapter calls this. Never expose raw credentials over HTTP."""
     with closing(catalog._conn()) as con:
         row = con.execute(
@@ -377,8 +399,9 @@ def lookup(principal):
         return None
     key = (row["connector_id"], row["user_id"], row["tenant_id"])
     if (
-        row["desk_url"] != trusted_url("ZHIYING_URL")
-        or row["endpoint"] != endpoint()
+        profile_for(key[0]) != profile
+        or row["desk_url"] != (profile.base if profile else trusted_url("ZHIYING_URL"))
+        or row["endpoint"] != (profile.endpoint if profile else endpoint())
         or not authorized(key)
     ):
         return None

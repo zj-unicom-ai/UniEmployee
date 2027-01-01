@@ -411,7 +411,7 @@ async def _assemble_tools(spec: EmployeeSpec, checkpointer=None,
             ensure_connector_allowed(name)
             cfg = dict(cfg)
             from app.connectors import oauth as connector_oauth
-            if cfg.get("auth_type") == "uniconnect_zhiying":
+            if cfg.get("auth_type") in ("uniconnect_zhiying", "uniconnect_rest"):
                 try:
                     connector_oauth.validate_connector_config(cfg)
                 except connector_oauth.OAuthError:

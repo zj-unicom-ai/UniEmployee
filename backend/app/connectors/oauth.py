@@ -65,14 +65,14 @@ def uses_personal_token(config: dict) -> bool:
 
 
 def uses_user_credentials(config: dict | None) -> bool:
-    return is_oauth_config(config) or uses_personal_token(config or {}) or (config or {}).get("auth_type") == "uniconnect_zhiying"
+    return is_oauth_config(config) or uses_personal_token(config or {}) or (config or {}).get("auth_type") in ("uniconnect_zhiying", "uniconnect_rest")
 
 
 def validate_connector_config(config: Any) -> None:
     """Reject malformed configs and secrets that would otherwise be stored in plaintext."""
     if not isinstance(config, dict):
         raise OAuthError("连接器 config 必须是 JSON 对象。")
-    if config.get("auth_type") == "uniconnect_zhiying":
+    if config.get("auth_type") in ("uniconnect_zhiying", "uniconnect_rest"):
         from app.connectors import uniconnect
         uniconnect.validate(config)
     if config.get("auth_type") == "personal_access_token":
@@ -1037,10 +1037,10 @@ async def _refresh_credentials(
     async with lock:
         credentials, _ = _connection_credentials(connector_id, user_id, tenant_id)
         access = str(credentials.get("access_token") or "")
-        if credentials.get("credential_type") == "uniconnect_zhiying":
-            from app.connectors.uniconnect import access_token, endpoint
-            if request_url != httpx.URL(endpoint()):
-                raise OAuthReauthorizationRequired("知应网关地址已变更，请重新加载连接器。")
+        if credentials.get("credential_type") in ("uniconnect_zhiying", "uniconnect_rest"):
+            from app.connectors.uniconnect import access_token, target
+            if request_url != httpx.URL(target(connector_id)):
+                raise OAuthReauthorizationRequired("网关地址已变更，请重新加载连接器。")
             return await access_token((connector_id, user_id, tenant_id), credentials, force, previous_access_token)
         if credentials.get("credential_type") in {"github_pat", "personal_access_token"}:
             if not access:

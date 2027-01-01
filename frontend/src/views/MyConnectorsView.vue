@@ -44,7 +44,7 @@
               :loading="busyId === item.id + ':oauth'"
               @click="connect(item)"
             >{{ item.status === 'reauthorization_required' || item.status === 'refresh_required' ? '重新连接' : '连接' }}</n-button>
-            <n-button v-else-if="item.auth_methods?.includes('zhiying')" type="primary" size="small" @click="openDetails(item)">
+            <n-button v-else-if="isManaged(item)" type="primary" size="small" @click="openDetails(item)">
               {{ item.has_credentials ? '重新绑定' : '立即绑定' }}
             </n-button>
             <n-button v-else-if="canUseTools(item)" size="small" secondary @click="openDetails(item)">测试工具</n-button>
@@ -93,13 +93,13 @@
             <span>{{ selected.connected_at ? `已连接 ${formatDate(selected.connected_at)}` : '每位成员使用自己的账号登录' }}</span>
           </div>
           <div v-if="selected.scopes" class="account-meta">授权范围：{{ selected.scopes }}</div>
-          <n-space v-if="selected.auth_methods?.includes('zhiying')" vertical>
-            <div v-if="selected.account">已绑定 {{ selected.account.name }}（{{ selected.account.username }}） · {{ selected.account.department }}</div>
-            <n-alert v-if="selected.status === 'reauthorization_required'" type="warning">知应密钥已失效，请重新绑定。</n-alert>
+          <n-space v-if="isManaged(selected)" vertical>
+            <div v-if="selected.account">已绑定 {{ [selected.account.name, selected.account.username, selected.account.department].filter(Boolean).join(' · ') }}</div>
+            <n-alert v-if="selected.status === 'reauthorization_required'" type="warning">个人密钥已失效，请重新绑定。</n-alert>
             <a v-if="selected.key_url" :href="selected.key_url" target="_blank" rel="noopener noreferrer">去知应接入中心创建个人密钥 ↗</a>
-            <n-input v-model:value="deskKey" type="password" autocomplete="new-password" placeholder="粘贴知应个人密钥" :disabled="!!busyId" @update:value="deskAccount = null" />
-            <n-alert v-if="deskAccount" type="info" title="请核对知应账号">
-              {{ deskAccount.name }}（{{ deskAccount.username }}） · {{ deskAccount.department }}
+            <n-input v-model:value="deskKey" type="password" autocomplete="new-password" :placeholder="selected.auth_methods.includes('managed') ? '粘贴业务系统个人密钥' : '粘贴知应个人密钥'" :disabled="!!busyId" @update:value="deskAccount = null" />
+            <n-alert v-if="deskAccount" type="info" :title="selected.auth_methods.includes('managed') ? '请核对业务账号' : '请核对知应账号'">
+              {{ [deskAccount.name, deskAccount.username, deskAccount.department].filter(Boolean).join(' · ') }}
             </n-alert>
             <n-button type="primary" :loading="busyId === selected.id + ':desk'" :disabled="!deskKey.trim()" @click="bindDesk(selected)">
               {{ deskAccount ? '确认绑定' : '验证账号' }}
@@ -136,7 +136,7 @@
               type="error"
               :loading="busyId === selected.id + ':disconnect'"
               @click="disconnect(selected)"
-            >{{ selected.auth_methods?.includes('zhiying') ? '解除绑定' : '移除个人授权' }}</n-button>
+            >{{ isManaged(selected) ? '解除绑定' : '移除个人授权' }}</n-button>
             <span v-if="!selected.access_revoked && !selected.auth_methods?.length" class="account-note">此连接器不需要个人登录。</span>
           </div>
           <n-alert v-if="selected.auth_methods?.includes('oauth') && !selected.oauth_callback_url" type="info" :show-icon="false" class="setup-alert">
@@ -246,13 +246,17 @@ function clearDesk() {
 }
 watch(detailsOpen, open => { if (!open) clearDesk() })
 
+function isManaged(item) {
+  return item.auth_methods?.some(method => ['zhiying', 'managed'].includes(method))
+}
+
 async function bindDesk(item) {
   const token = deskKey.value.trim()
   if (!token || busyId.value) return
   const confirmId = deskAccount.value?.id
   busyId.value = item.id + ':desk'
   try {
-    const { data } = await api.post('/connectors/' + encodeURIComponent(item.id) + '/zhiying', {
+    const { data } = await api.post('/connectors/' + encodeURIComponent(item.id) + (item.auth_methods.includes('managed') ? '/managed' : '/zhiying'), {
       token, confirm_id: confirmId,
     })
     if (!confirmId) {
@@ -263,11 +267,11 @@ async function bindDesk(item) {
     delete connectorTools.value[item.id]
     delete toolResults.value[item.id]
     testTool.value = null
-    message.success('已绑定知应账号 ' + data.account.username)
+    message.success('已绑定账号 ' + data.account.username)
     await load()
   } catch (e) {
     deskAccount.value = null
-    message.error(e.response?.data?.detail || '知应账号验证失败，请稍后重试')
+    message.error(e.response?.data?.detail || '账号验证失败，请稍后重试')
   } finally {
     busyId.value = ''
   }

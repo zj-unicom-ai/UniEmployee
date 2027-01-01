@@ -64,7 +64,7 @@ PYTHONPATH=backend uv run uvicorn app.connectors.zhiying_bridge:managed_app \
 
 ## 本机复验
 
-准备 Docker Desktop、Node.js 24+、已安装依赖的知应源码。容器需能通过 host.docker.internal 访问宿主机测试服务。在 UniEmployee 根目录执行
+准备 Docker Desktop、Node.js 24+、已安装 desktop-workspace/apps/server 的依赖（含 tsx 和 MCP SDK）、已安装依赖的知应源码。容器需能通过 host.docker.internal 访问宿主机测试服务。在 UniEmployee 根目录执行
 
 ```sh
 ZHIYING_DIR="$HOME/coding/kefu--demo" UE_ZHIYING_LAB=1 PYTHONPATH=backend \
