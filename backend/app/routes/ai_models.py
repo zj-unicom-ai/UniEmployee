@@ -4,7 +4,7 @@
 """
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from app import audit, catalog
+from app import audit, catalog, runtime
 from app.auth import require_admin, get_current_user
 
 router = APIRouter(prefix="/api/admin/ai-models", dependencies=[Depends(require_admin)])
@@ -43,12 +43,20 @@ async def get_ai_model(model_id: int):
     return m
 
 
+def _audit_model(model):
+    if not model:
+        return None
+    return {k: model[k] for k in ("id", "name", "supplier", "model_type", "base_model",
+                                  "default_model", "protocol", "status") if k in model}
+
+
 @router.post("")
 async def create_ai_model(body: dict, request: Request,
                           admin: dict = Depends(require_admin)):
     mid = catalog.create_model(body)
+    await runtime.invalidate_model_cache()
     audit.log("create", "ai_model", str(mid), admin, request,
-              after=catalog.get_model(mid))
+              after=_audit_model(catalog.get_model(mid)))
     return {"id": mid}
 
 
@@ -58,18 +66,22 @@ async def update_ai_model(body: dict, request: Request,
     model_id = body.get("id")
     if not model_id:
         return {"error": "缺少 id"}
-    before = catalog.get_model(model_id)
+    before = _audit_model(catalog.get_model(model_id))
     ok = catalog.update_model(model_id, body)
+    if ok:
+        await runtime.invalidate_model_cache()
     audit.log("update", "ai_model", str(model_id), admin, request,
-              before=before, after=catalog.get_model(model_id) if ok else None)
+              before=before, after=_audit_model(catalog.get_model(model_id)) if ok else None)
     return {"ok": ok}
 
 
 @router.delete("/{model_id}")
 async def delete_ai_model(model_id: int, request: Request,
                           admin: dict = Depends(require_admin)):
-    before = catalog.get_model(model_id)
+    before = _audit_model(catalog.get_model(model_id))
     ok = catalog.delete_model(model_id)
+    if ok:
+        await runtime.invalidate_model_cache()
     audit.log("delete", "ai_model", str(model_id), admin, request, before=before)
     return {"ok": ok}
 
@@ -80,6 +92,7 @@ async def set_default_ai_model(model_id: int, request: Request,
     ok = catalog.set_default_model(model_id)
     if not ok:
         return {"error": "模型不存在"}
+    await runtime.invalidate_model_cache()
     audit.log("update", "ai_model", f"default:{model_id}", admin, request)
     return {"ok": ok}
 

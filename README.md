@@ -9,14 +9,35 @@
 
 ## 关于 UniEmployee
 
-UniEmployee 是一套面向企业的**数字员工构建与运行平台**：把专业员工的工作经验、业务流程和判断标准，固化为可随时上岗、可配置、可审批、可观测的 AI 数字员工。通过 **Employee → Workflow/SOP → Skill → Connector → Tool** 五层能力模型，把大模型编排成能独立承担客服、销售、数据分析、HR、经营分析和网络运营等岗位工作的组织生产力，而不是零散的个人效率工具。
+UniEmployee 是面向企业的**数字员工构建、运行与发布平台**。团队在管理界面为员工配置模型、岗位职责、知识库、技能、SOP 和业务连接器。成员可以在 Web 工作台和已接入的 IM 渠道使用员工，也可以从 Codex 等第三方客户端通过 MCP 调用已发布的员工。
+
+**[1.2.0 更新](CHANGELOG.md)** 新增远程 MCP 个人访问令牌、知应账号自助绑定和员工按需加载。多人可以共用一名数字员工，分别用自己的业务账号查询数据。
+
+## 从第三方客户端查询本人工单
+
+以可选的「知应客服」为例。两位同事都问“我有哪些待处理的工单？”，客户端提交相同的问题，平台根据各自的个人网关令牌识别调用者，知应按各自账号的权限返回工单。
+
+```mermaid
+flowchart LR
+    A[Codex 或自研客户端] -->|个人网关令牌| B["UniEmployee /mcp/agent"]
+    B -->|检查发布范围和员工分配| C[知应客服]
+    C -->|调用只读工具| D[UniConnect]
+    D -->|签名身份| E[知应适配器]
+    E -->|本人的业务密钥| F[知应 REST API 或 MCP]
+```
+
+1. **管理员**配置知应连接器并关联员工，在「员工管理 → 发布与集成」选择允许调用的用户或部门。
+2. **成员**在「连接器」中验证知应个人密钥、确认账号，然后在「MCP 网关」为客户端签发仅含目标员工和 `employee:invoke` 权限的令牌。
+3. **客户端**通过 Streamable HTTP 连接 `/mcp/agent`，用 `list_employees` 发现员工，用 `invoke_employee` 提交问题。长任务可凭 `run_id` 调用 `get_employee_run` 获取结果。
+
+业务密钥由服务端加密保存，无需放进对话或客户端 MCP 配置。知应客服是单独部署的只读接入示例，不计入下方 8 个内置示例。详见[员工发布与调用](docs/guide/mcp-gateway.md)和[知应接入与复验](docs/guide/uniconnect-zhiying.md)。
 
 ## 核心亮点
 
 - 🧑‍💼 **数字员工构建与管理**：人设、模型、技能、工具、知识库、SOP、连接器全部页面化配置，运行时以 catalog 目录库为准；包含 6 个核心岗位员工和 2 个专项分析员工，共 8 个示例，支持员工分配、软删除与恢复。注意：`backend/employees/*.yaml` 是种子源，已有 catalog 库不会因修改 YAML 自动全量重播种。
 - 🧩 **流程型技能与 SOP**：技能以 `SKILL.md` 规程沉淀（含触发条件与执行步骤），播种进 Store 供模型按需查阅，不凭记忆跳过；关键业务流程可用 StateGraph 状态机固化（含人工审批节点），保证多步流程准确执行。
 - 📊 **数据分析与报告工作台**：小数（`xiaoshu`）拥有独立的 `/app/analyst` 工作台，支持数据库、附件表格、知识库和连接器数据源；SQL 查询采用 AST 级只读校验、表白名单、行数上限和服务端超时。分析报告与市场简报可通过 `REPORT_HTML_START/END` 通道渲染为可下载、可新窗口打开的 HTML 看板。
-- 📚 **企业知识与业务本体**：已接入 FAQ、产品 Wiki、RAGFlow 多源知识与结构化企业本体；本体支持实体/关系管理、多跳路径、客户 360、故障影响分析以及经授权的对话写回，并保留来源和审计信息。
+- 📚 **企业知识与业务本体**：已接入 WeKnora 知识检索与结构化企业本体；本体支持实体/关系管理、多跳路径、客户 360、故障影响分析以及经授权的对话写回，并保留来源和审计信息。
 - 🔌 **连接器与工具生态**：通过 MCP 标准接入 CRM、新闻、Playwright 浏览器自动化和远程 OAuth 服务；另提供独立的 `/mcp/agent` 入站网关，第三方客户端（Claude Code、Cursor 等）可在管理员发布的范围内调用数字员工与已授权连接器。内置工单、搜索、知识库、文档生成、数据分析、本体查询等原子工具。
 - 🧠 **跨会话长期记忆**：按 `(user_id, employee_id)` 隔离，落盘 Store 数据库，重启不丢；数字员工记住客户偏好并持续迭代。
 - 📏 **超长对话自动压缩**：基于 deepagents 内置 `SummarizationMiddleware`，对话到达阈值（有模型上下文画像按 **85% 窗口比例**触发，否则按 **17 万 token**）时自动把旧消息折叠为摘要，完整历史落盘 `/conversation_history/{thread_id}.md` 可随时回读；消息一多先对旧工具参数瘦身、模型报超预算时自动压缩重试，长对话不爆上下文、不中断。
@@ -35,6 +56,7 @@ https://github.com/user-attachments/assets/73de95eb-4b26-4ddb-9145-6e1e3c3ad2c2
 
 ## 目录
 
+- [从第三方客户端查询本人工单](#从第三方客户端查询本人工单)
 - [功能演示](#功能演示)
 - [快速开始](#快速开始)
 - [核心流程](#核心流程)
@@ -63,6 +85,7 @@ https://github.com/user-attachments/assets/73de95eb-4b26-4ddb-9145-6e1e3c3ad2c2
 | 桌面工作区及 Web 连接器协作 | [docs/guide/desktop-app-capability-guide.md](docs/guide/desktop-app-capability-guide.md) |
 | 个人 OAuth 连接器与权限边界 | [docs/guide/connector-module-logic.md](docs/guide/connector-module-logic.md) |
 | 把 UniEmployee 开放给第三方 MCP 客户端 | [docs/guide/mcp-gateway.md](docs/guide/mcp-gateway.md) |
+| 通过 UniConnect 查询本人的知应工单 | [知应账号绑定、部署与验证](docs/guide/uniconnect-zhiying.md) |
 | 配置远程 OAuth MCP 连接器 | [docs/guide/oauth-mcp-connectors.md](docs/guide/oauth-mcp-connectors.md) |
 | 小网安全实操与记录导出 | [docs/guide/netops-security-practical.md](docs/guide/netops-security-practical.md) |
 | 参与贡献 / 发布流程 | [CONTRIBUTING.md](CONTRIBUTING.md) |
@@ -169,7 +192,7 @@ Employee ── 数字员工（人设 / 模型 / 技能 / 工具 / 知识库 / �
    │
    ├── Workflow / SOP ── 状态机工作流（流程固化）与技能规程
    ├── Skill ── 技能（SKILL.md 规程 + frontmatter，播种进 Store）
-   ├── Connector ── MCP 连接器（CRM / 新闻 / RAGFlow 知识库）
+   ├── Connector ── MCP 连接器（CRM / 新闻 / WeKnora 知识库）
    └── Tool ── 原子工具（工单 / 搜索 / 知识库 / 文档生成 / 数据分析）
 ```
 
@@ -185,13 +208,13 @@ Employee ── 数字员工（人设 / 模型 / 技能 / 工具 / 知识库 / �
 - **来源溯源**：回答可回到原始文档与章节切片，支持核验与审计。
 - **检索调试**：管理员可直接输入问题，实时查看命中了哪些知识片段、来自哪些文档、相关度如何，知识结果可治理。
 
-当前版本已内置产品 FAQ 知识库、markdown 产品 Wiki 检索、RAGFlow 深度知识库和结构化企业本体：知识按员工分配，检索结果标注来源；本体支持 schema、实体、关系、多跳路径和场景化查询。更完整的实体关系与演示问题见 [企业业务本体演示问题清单](docs/guide/ontology-demo-scenarios.md)。
+当前版本已集成 [WeKnora 知识检索](docs/guide/capability-stability.md)和结构化企业本体：知识按员工分配，检索结果标注来源；本体支持 schema、实体、关系、多跳路径和场景化查询。更完整的实体关系与演示问题见 [企业业务本体演示问题清单](docs/guide/ontology-demo-scenarios.md)。
 
 ## 内置数字员工
 
 | 员工 | 岗位 | 技能 | 连接器 |
 |------|------|------|--------|
-| `unicom-presale` | 售前客服（浙江联通） | 售前咨询规程（RAGFlow 业务知识库检索） | — |
+| `unicom-presale` | 售前客服（浙江联通） | 售前咨询规程（WeKnora 业务知识库检索） | — |
 | `xiaoshu` | 数据分析专家 | 数据分析、SQL 归因、前端设计、报告生成 | — |
 | `xiaoxiao` | 客户经理（解决方案顾问） | 企业销售、方案文档、拜访纪要、客户 360、续约与商机扫描 | CRM |
 | `hrbp` | HR 合作伙伴 | HR 助手、本体事实写回 | — |
@@ -221,7 +244,7 @@ UniEmployee/
 │   │   ├── scheduler.py      # 自动任务调度循环
 │   │   ├── sandbox_mgr.py    # OpenSandbox 会话级沙箱管理
 │   │   ├── workflows/        # StateGraph 状态机工作流
-│   │   ├── connectors/       # MCP 客户端连接器（stdio、远程 HTTP OAuth）
+│   │   ├── connectors/       # MCP 客户端连接器（stdio、远程 OAuth、个人令牌、知应适配器）
 │   │   ├── mcp_gateway/      # 面向 Claude Code / Cursor 等客户端的入站 MCP 服务
 │   │   ├── approvals.py      # HITL 审批单（持久化 + 超时拒绝）
 │   │   ├── traces.py         # 执行追踪（traces 库）
@@ -265,11 +288,12 @@ UniEmployee/
 | `JWT_EXPIRE_HOURS` | `24` | token 有效期（小时） |
 | `LOG_LEVEL` / `LOG_FILE` | `INFO` / 空 | 日志级别 / 文件路径 |
 | `DB_BACKEND` / `POSTGRES_*` | `postgres` | 数据库后端与连接参数（host/port/user/password/db 前缀） |
-| `APP_VERSION` | `1.1.1` | 打印在 /health 与日志；可用环境变量覆盖 |
+| `APP_VERSION` | `1.2.0` | 打印在 /health 与日志；可用环境变量覆盖 |
 | `PRODUCT_WIKI_DIR` | `product-wiki/` | 销售技能的产品知识库 markdown 目录 |
-| `RAGFLOW_BASE_URL` / `RAGFLOW_API_KEY` / `RAGFLOW_DATASET_IDS` | — | RAGFlow 知识库接入（可选） |
+| `WEKNORA_MCP_URL` / `WEKNORA_MCP_TOKEN` / `WEKNORA_KB_IDS` | — | WeKnora 知识库接入（可选） |
 | `SANDBOX_ENABLED` / `SANDBOX_DOMAIN` / `SANDBOX_IMAGE` | 未启用 / `localhost:8090` / `uniemployee/sandbox:py312-data` | OpenSandbox 开关、服务地址和沙箱镜像 |
 | `SANDBOX_MAX_CONCURRENT` / `SANDBOX_TTL_MINUTES` | `20` / `30` | 沙箱并发上限与空闲回收时间 |
+| `AGENT_LAZY_START` | 未启用 | 设为 `1` 跳过启动时的全员预热，首次调用时编译员工 |
 | `MCP_DISABLED` / `AUTOMATIONS_DISABLED` | 未启用 | 分别跳过 MCP 初始化或自动任务调度 |
 | `ANALYST_QUERY_TIMEOUT_SEC` / `ANALYST_QUERY_MAX_ROWS` | `30` / `1000` | 数据分析 SQL 超时与服务端返回行数上限 |
 | `MAX_ATTACHMENT_SIZE` / `CONV_RECOVER_LIMIT` | `20MB` / `2000` | 附件大小与服务启动时会话恢复上限 |

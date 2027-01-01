@@ -27,7 +27,8 @@
               <n-tag v-else-if="item.direct_access" size="small" :bordered="false" round>分配给你</n-tag>
               <n-tag v-else size="small" :bordered="false" round type="info">员工可用</n-tag>
             </div>
-            <p>{{ item.description || '远程 MCP 连接器' }}</p>
+            <p v-if="item.account">{{ item.account.name }} · {{ item.account.username }} · {{ item.account.department }}</p>
+            <p v-else>{{ item.description || '远程 MCP 连接器' }}</p>
             <div class="connector-origin">
               <span v-if="item.direct_access">个人访问已授权</span>
               <span v-if="item.employees?.length">数字员工：{{ item.employees.join('、') }}</span>
@@ -43,6 +44,9 @@
               :loading="busyId === item.id + ':oauth'"
               @click="connect(item)"
             >{{ item.status === 'reauthorization_required' || item.status === 'refresh_required' ? '重新连接' : '连接' }}</n-button>
+            <n-button v-else-if="item.auth_methods?.includes('zhiying')" type="primary" size="small" @click="openDetails(item)">
+              {{ item.has_credentials ? '重新绑定' : '立即绑定' }}
+            </n-button>
             <n-button v-else-if="canUseTools(item)" size="small" secondary @click="openDetails(item)">测试工具</n-button>
             <n-button size="small" quaternary @click="openDetails(item)">详情</n-button>
           </div>
@@ -89,6 +93,19 @@
             <span>{{ selected.connected_at ? `已连接 ${formatDate(selected.connected_at)}` : '每位成员使用自己的账号登录' }}</span>
           </div>
           <div v-if="selected.scopes" class="account-meta">授权范围：{{ selected.scopes }}</div>
+          <n-space v-if="selected.auth_methods?.includes('zhiying')" vertical>
+            <div v-if="selected.account">已绑定 {{ selected.account.name }}（{{ selected.account.username }}） · {{ selected.account.department }}</div>
+            <n-alert v-if="selected.status === 'reauthorization_required'" type="warning">知应密钥已失效，请重新绑定。</n-alert>
+            <a v-if="selected.key_url" :href="selected.key_url" target="_blank" rel="noopener noreferrer">去知应接入中心创建个人密钥 ↗</a>
+            <n-input v-model:value="deskKey" type="password" autocomplete="new-password" placeholder="粘贴知应个人密钥" :disabled="!!busyId" @update:value="deskAccount = null" />
+            <n-alert v-if="deskAccount" type="info" title="请核对知应账号">
+              {{ deskAccount.name }}（{{ deskAccount.username }}） · {{ deskAccount.department }}
+            </n-alert>
+            <n-button type="primary" :loading="busyId === selected.id + ':desk'" :disabled="!deskKey.trim()" @click="bindDesk(selected)">
+              {{ deskAccount ? '确认绑定' : '验证账号' }}
+            </n-button>
+            <n-button v-if="selected.account && route.query.emp && canUseTools(selected)" @click="router.push({name:'chat',query:{emp:route.query.emp}})">返回对话</n-button>
+          </n-space>
           <div class="auth-actions">
             <n-button
               v-if="selected.auth_methods?.includes('oauth')"
@@ -103,7 +120,7 @@
               type="password"
               show-password-on="click"
               class="pat-input"
-              placeholder="粘贴 GitHub Personal Access Token"
+              placeholder="粘贴本人的访问令牌"
               autocomplete="new-password"
             />
             <n-button
@@ -119,7 +136,7 @@
               type="error"
               :loading="busyId === selected.id + ':disconnect'"
               @click="disconnect(selected)"
-            >移除个人授权</n-button>
+            >{{ selected.auth_methods?.includes('zhiying') ? '解除绑定' : '移除个人授权' }}</n-button>
             <span v-if="!selected.access_revoked && !selected.auth_methods?.length" class="account-note">此连接器不需要个人登录。</span>
           </div>
           <n-alert v-if="selected.auth_methods?.includes('oauth') && !selected.oauth_callback_url" type="info" :show-icon="false" class="setup-alert">
@@ -192,7 +209,7 @@
             {{ selected.desktop_available
               ? '此连接器已分配给你。桌面端接入后可使用你的 UniEmployee 登录会话调用，服务账号凭据继续由服务器保管。'
               : selected.direct_access
-                ? '该连接器已分配给你，但当前桌面代理仅支持远程 OAuth MCP。'
+                ? '该连接器已分配给你，但当前桌面代理仅支持使用 OAuth 或个人访问令牌的远程 MCP。'
                 : '员工配置只开放数字员工使用。若要从桌面应用调用，请管理员单独分配此连接器给你。' }}
           </p>
         </section>
@@ -202,7 +219,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import api from '../api.js'
@@ -221,6 +238,40 @@ const callbackResult = ref('')
 const selected = ref(null)
 const detailsOpen = ref(false)
 const tokenDrafts = ref({})
+const deskKey = ref('')
+const deskAccount = ref(null)
+function clearDesk() {
+  deskKey.value = ''
+  deskAccount.value = null
+}
+watch(detailsOpen, open => { if (!open) clearDesk() })
+
+async function bindDesk(item) {
+  const token = deskKey.value.trim()
+  if (!token || busyId.value) return
+  const confirmId = deskAccount.value?.id
+  busyId.value = item.id + ':desk'
+  try {
+    const { data } = await api.post('/connectors/' + encodeURIComponent(item.id) + '/zhiying', {
+      token, confirm_id: confirmId,
+    })
+    if (!confirmId) {
+      if (selected.value?.id === item.id && detailsOpen.value && deskKey.value.trim() === token) deskAccount.value = data.account
+      return
+    }
+    clearDesk()
+    delete connectorTools.value[item.id]
+    delete toolResults.value[item.id]
+    testTool.value = null
+    message.success('已绑定知应账号 ' + data.account.username)
+    await load()
+  } catch (e) {
+    deskAccount.value = null
+    message.error(e.response?.data?.detail || '知应账号验证失败，请稍后重试')
+  } finally {
+    busyId.value = ''
+  }
+}
 const oauthApps = ref({})
 const connectorTools = ref({})
 const toolResults = ref({})
@@ -247,7 +298,7 @@ const notice = computed(() => {
 
 function statusLabel(item) {
   if (item.access_revoked) return '待清理凭据'
-  if (item.status === 'connected') return item.credential_type === 'github_pat' ? 'PAT 已连接' : '已连接'
+  if (item.status === 'connected') return ['github_pat', 'personal_access_token'].includes(item.credential_type) ? 'PAT 已连接' : '已连接'
   if (item.status === 'available') return '无需个人登录'
   if (item.status === 'refresh_required') return '调用时自动续期'
   if (item.status === 'reauthorization_required') return '需要重新授权'
@@ -277,6 +328,7 @@ function formatDate(value) {
 }
 
 function openDetails(item) {
+  clearDesk()
   testTool.value = null
   selected.value = item
   detailsOpen.value = true
@@ -424,6 +476,7 @@ async function disconnect(item) {
     delete connectorTools.value[item.id]
     delete toolResults.value[item.id]
     testTool.value = null
+    clearDesk()
     message.success('个人授权已移除')
     await load()
   } catch (error) {
@@ -436,6 +489,8 @@ async function disconnect(item) {
 onMounted(async () => {
   callbackResult.value = String(route.query.oauth || '')
   await load()
+  const target = items.value.find(item => item.id === route.query.bind)
+  if (target) openDetails(target)
   if (route.query.oauth) {
     const query = { ...route.query }
     delete query.oauth

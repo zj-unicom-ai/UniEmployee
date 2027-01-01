@@ -16,6 +16,7 @@ import logging
 import os
 import time
 import uuid
+from contextlib import aclosing
 from datetime import datetime, timedelta
 
 import httpx
@@ -649,23 +650,35 @@ async def execute(auto: dict, payload=None, trigger: str = "cron",
     status, error = "ok", ""
     approval_id = ""
     try:
-        async for raw in _stream_run(conv_id, input_, user_id=user_id, role="user",
-                                     tenant_id=tenant_id, auth_context=auth_context):
-            if not raw.startswith("data: "):
-                continue
-            try:
-                ev = json.loads(raw[len("data: "):])
-            except Exception:
-                continue
-            if ev.get("type") == "token":
-                parts.append(ev.get("content", ""))
-            elif ev.get("type") == "error":
-                status, error = "error", ev.get("message", "任务执行出错")
-            elif ev.get("type") == "approval_required":
-                status = "awaiting_approval"
-                approval_id = ev.get("approval_id", "")
-                error = f"等待人工审批：{approval_id}" if approval_id else "等待人工审批"
-                break
+        timeout = int(os.getenv("AUTOMATION_TIMEOUT_SEC", "900"))
+        if timeout <= 0:
+            raise ValueError("AUTOMATION_TIMEOUT_SEC 必须为正整数")
+        stream = _stream_run(conv_id, input_, user_id=user_id, role="user",
+                             tenant_id=tenant_id, auth_context=auth_context)
+        async with asyncio.timeout(timeout), aclosing(stream):
+            async for raw in stream:
+                if not raw.startswith("data: "):
+                    continue
+                try:
+                    ev = json.loads(raw[len("data: "):])
+                except Exception:
+                    continue
+                if ev.get("type") == "token":
+                    parts.append(ev.get("content", ""))
+                elif ev.get("type") == "error":
+                    status, error = "error", ev.get("message", "任务执行出错")
+                elif ev.get("type") == "approval_required":
+                    status = "awaiting_approval"
+                    approval_id = ev.get("approval_id", "")
+                    error = f"等待人工审批：{approval_id}" if approval_id else "等待人工审批"
+                    break
+    except TimeoutError:
+        status, error = "error", "自动任务执行超时，请核对已执行的操作后再重试"
+    except asyncio.CancelledError:
+        error = "自动任务被取消，请核对执行记录"
+        mark_result(auto["id"], "error", error, conv_id)
+        update_execution(execution["id"], "error", conv_id=conv_id, error=error, finished=True)
+        raise
     except Exception as e:
         status, error = "error", f"{type(e).__name__}: {e}"
         log.exception("自动任务执行异常 id=%s", auto["id"])
@@ -674,6 +687,8 @@ async def execute(auto: dict, payload=None, trigger: str = "cron",
         await asyncio.gather(heartbeat, return_exceptions=True)
 
     reply = "".join(parts).strip()
+    if status == "ok" and not reply:
+        status, error = "error", "任务未返回有效答复，请检查执行轨迹"
     mark_result(auto["id"], status, error, conv_id)
     update_execution(execution["id"], status, conv_id=conv_id, error=error, finished=True)
     if reply:

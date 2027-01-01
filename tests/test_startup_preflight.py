@@ -20,8 +20,8 @@ def _set_secure_production_environment(monkeypatch):
     monkeypatch.setenv("SANDBOX_ENABLED", "1")
     monkeypatch.setenv("SANDBOX_DOMAIN", "sandbox.internal:8090")
     monkeypatch.setenv("SANDBOX_API_KEY", "a-test-sandbox-key")
-    monkeypatch.setenv("RAGFLOW_API_KEY", "")
-    monkeypatch.setenv("RAGFLOW_DATASET_IDS", "")
+    monkeypatch.setenv("WEKNORA_MCP_TOKEN", "")
+    monkeypatch.setenv("WEKNORA_KB_IDS", "")
     monkeypatch.setenv("OIDC_ISSUER", "")
     monkeypatch.setenv("OIDC_CLIENT_ID", "")
     monkeypatch.setenv("OIDC_REDIRECT_URI", "")
@@ -65,7 +65,7 @@ def test_weak_production_jwt_secret_fails_before_database_initialization(monkeyp
     ("AUTH_COOKIE_SECURE", "0", "AUTH_COOKIE_SECURE"),
     ("SANDBOX_ENABLED", "0", "SANDBOX_ENABLED"),
     ("SANDBOX_API_KEY", "", "SANDBOX_API_KEY"),
-    ("RAGFLOW_API_KEY", "configured-test-key", "RAGFLOW_DATASET_IDS"),
+    ("WEKNORA_MCP_TOKEN", "configured-test-key", "WEKNORA_KB_IDS"),
 ])
 def test_unsafe_production_configuration_fails_before_database_initialization(
         monkeypatch, key, value, expected):
@@ -84,14 +84,14 @@ def test_unsafe_production_configuration_fails_before_database_initialization(
     assert not value or value not in str(error)
 
 
-def test_ragflow_allowlist_must_contain_at_least_one_dataset_id(monkeypatch):
+def test_weknora_allowlist_must_contain_at_least_one_dataset_id(monkeypatch):
     _set_secure_production_environment(monkeypatch)
-    monkeypatch.setenv("RAGFLOW_API_KEY", "configured-test-key")
-    monkeypatch.setenv("RAGFLOW_DATASET_IDS", " , , ")
+    monkeypatch.setenv("WEKNORA_MCP_TOKEN", "configured-test-key")
+    monkeypatch.setenv("WEKNORA_KB_IDS", " , , ")
     _stop_at_catalog_init(monkeypatch)
 
     async def start():
-        with pytest.raises(RuntimeError, match="RAGFLOW_DATASET_IDS"):
+        with pytest.raises(RuntimeError, match="WEKNORA_KB_IDS"):
             async with main.lifespan(main.app):
                 pass
 
@@ -229,8 +229,8 @@ def test_existing_production_assets_are_audited_before_seeding(monkeypatch):
 
     monkeypatch.setattr(main.catalog, "init", record("catalog.init"))
     catalog_seed_steps = (
-        "seed_if_empty", "backfill_connectors", "backfill_ragflow_knowledge_bases",
-        "backfill_employee_kb_assignments", "backfill_subagents_if_empty",
+        "seed_if_empty", "backfill_connectors", "backfill_weknora_knowledge_bases",
+        "backfill_subagents_if_empty",
         "backfill_ontology_tools", "backfill_employees_if_missing",
         "backfill_analyst_sql_tools", "backfill_xiaoshu_skills",
         "backfill_netops_upgrade", "backfill_sandbox_backend",

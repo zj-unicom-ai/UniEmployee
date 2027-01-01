@@ -29,9 +29,9 @@
             <div class="card-name">{{ kb.name }}</div>
             <div class="card-desc">{{ kb.description || '无描述' }}</div>
             <div class="card-meta">
-              <n-tag size="tiny" type="info">RAGFlow</n-tag>
-              <span v-if="kb.ragflow_dataset_id" class="meta-text">{{ kb.ragflow_dataset_id }}</span>
-              <span v-else class="meta-text warn">未配置 dataset_id</span>
+              <n-tag size="tiny" type="info">WeKnora</n-tag>
+              <span v-if="kb.weknora_kb_id" class="meta-text">{{ kb.weknora_kb_id }}</span>
+              <span v-else class="meta-text warn">未映射，无法检索</span>
             </div>
           </div>
           <div class="card-actions">

@@ -56,6 +56,8 @@ def tmp_db(tmp_path, monkeypatch):
     # sandbox settings from turning ordinary unit tests into service calls;
     # tests that exercise the sandbox opt in explicitly with monkeypatch.
     monkeypatch.setenv("SANDBOX_ENABLED", "0")
+    for key in ("WEKNORA_MCP_URL", "WEKNORA_MCP_TOKEN", "WEKNORA_KB_IDS"):
+        monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(catalog.db, "DB", tmp_path / "catalog.db")
     monkeypatch.setattr(conversations, "DB", tmp_path / "conversations.db")
     monkeypatch.setattr(approvals, "DB", tmp_path / "approvals.db")

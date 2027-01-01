@@ -20,8 +20,14 @@ def _jwt_secret_problem(value: str) -> bool:
             or any(marker in normalized for marker in _SECRET_PLACEHOLDERS))
 
 
-def _has_ragflow_dataset_allowlist() -> bool:
-    return any(part.strip() for part in os.environ.get("RAGFLOW_DATASET_IDS", "").split(","))
+def _weknora_problem() -> str:
+    keys = ("WEKNORA_MCP_URL", "WEKNORA_MCP_TOKEN", "WEKNORA_KB_IDS")
+    if not any(os.getenv(k, "").strip() for k in keys):
+        return ""
+    if (not all(os.getenv(k, "").strip() for k in keys)
+            or not any(i.strip() for i in os.getenv("WEKNORA_KB_IDS", "").split(","))):
+        return "WeKnora 必须同时配置 WEKNORA_MCP_URL、WEKNORA_MCP_TOKEN 和 WEKNORA_KB_IDS 白名单"
+    return ""
 
 
 def _log_file_problem(value: str) -> bool:
@@ -59,8 +65,8 @@ def _production_findings() -> list[str]:
     if configured_oidc and len(configured_oidc) != len(oidc_keys):
         findings.append("OIDC_ISSUER、OIDC_CLIENT_ID、OIDC_REDIRECT_URI 必须成组配置")
 
-    if os.environ.get("RAGFLOW_API_KEY", "").strip() and not _has_ragflow_dataset_allowlist():
-        findings.append("配置了 RAGFLOW_API_KEY 时必须显式设置 RAGFLOW_DATASET_IDS 白名单")
+    if problem := _weknora_problem():
+        findings.append(problem)
 
     log_file = os.environ.get("LOG_FILE", "").strip()
     if log_file and _log_file_problem(log_file):
@@ -88,8 +94,9 @@ def _development_warnings() -> list[str]:
     if configured_oidc and len(configured_oidc) != len(oidc_keys):
         warnings.append("OIDC_ISSUER、OIDC_CLIENT_ID、OIDC_REDIRECT_URI 配置不完整")
 
-    if os.environ.get("RAGFLOW_API_KEY", "").strip() and not _has_ragflow_dataset_allowlist():
-        warnings.append("RAGFLOW_DATASET_IDS 未设置，RAGFlow 将查询该密钥可见的全部数据集")
+    if problem := _weknora_problem():
+        warnings.append(problem)
+
     return warnings
 
 

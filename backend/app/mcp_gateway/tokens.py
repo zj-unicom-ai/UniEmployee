@@ -165,6 +165,9 @@ def verify_token(authorization_header: str | None) -> Principal:
     if not authorization_header or not authorization_header.lower().startswith("bearer "):
         raise GatewayTokenError("缺少 Bearer 令牌。")
     raw = authorization_header[7:].strip()
+    from . import desktop
+    if raw.startswith(desktop.PREFIX):
+        return desktop.verify(raw)
     if not raw.startswith(TOKEN_PREFIX):
         raise GatewayTokenError("令牌格式无效。")
     secret = raw[len(TOKEN_PREFIX):]
@@ -218,6 +221,11 @@ def verify_token(authorization_header: str | None) -> Principal:
 
 def employee_grant_active(token_id: str, user_id: str, tenant_id: str, employee_id: str) -> bool:
     """平台恢复外部审批时，原接入授权必须仍然有效。"""
+    from . import desktop
+    if token_id.startswith(desktop.PREFIX):
+        from app.employee_gateway import publications
+        user = desktop.session_user(token_id.removeprefix(desktop.PREFIX), user_id, tenant_id)
+        return bool(user and employee_id in publications.available(user))
     con = _conn()
     try:
         row = con.execute(

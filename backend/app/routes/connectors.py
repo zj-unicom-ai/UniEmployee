@@ -7,14 +7,14 @@ from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 from typing import Any
 
-from app import auth, catalog, runtime
+from app import audit, auth, catalog, runtime
 from app.auth_context import AuthContext
 from app.catalog import resources
 from app.connectors import oauth
-from app.connectors import mcp_runtime
+from app.connectors import mcp_runtime, uniconnect
 
 router = APIRouter(prefix="/api/connectors", tags=["connectors"])
 
@@ -74,10 +74,10 @@ def _visible_oauth_connectors(context: AuthContext) -> dict[str, dict]:
             if not connector:
                 continue
             connector_config = connector.get("config") or {}
-            auth_methods = []
+            auth_methods = ["zhiying"] if connector_config.get("auth_type") == uniconnect.MODE else []
             if oauth.is_oauth_config(connector_config):
                 auth_methods.append("oauth")
-            if connector_config.get("allow_personal_access_token") is True:
+            if oauth.uses_personal_token(connector_config):
                 auth_methods.append("personal_access_token")
             direct_access = connector_id in directly_assigned
             if not auth_methods and not direct_access:
@@ -90,11 +90,12 @@ def _visible_oauth_connectors(context: AuthContext) -> dict[str, dict]:
                 "auth_methods": auth_methods,
                 "oauth_client_required": connector_config.get("oauth_client_required") is True,
                 "direct_access": direct_access,
-                "desktop_available": direct_access and oauth.is_oauth_config(connector_config),
+                "desktop_available": direct_access and oauth.uses_user_credentials(connector_config),
             })
             item["direct_access"] = item["direct_access"] or direct_access
             item["desktop_available"] = item["desktop_available"] or (
-                direct_access and oauth.is_oauth_config(connector_config))
+                direct_access and oauth.uses_user_credentials(connector_config))
+            item.setdefault("employee_ids", []).append(employee_id)
             if employee_name not in item["employees"]:
                 item["employees"].append(employee_name)
     for connector_id in directly_assigned:
@@ -104,10 +105,10 @@ def _visible_oauth_connectors(context: AuthContext) -> dict[str, dict]:
         if not connector:
             continue
         connector_config = connector.get("config") or {}
-        auth_methods = []
+        auth_methods = ["zhiying"] if connector_config.get("auth_type") == uniconnect.MODE else []
         if oauth.is_oauth_config(connector_config):
             auth_methods.append("oauth")
-        if connector_config.get("allow_personal_access_token") is True:
+        if oauth.uses_personal_token(connector_config):
             auth_methods.append("personal_access_token")
         found[connector_id] = {
             "id": connector_id,
@@ -117,7 +118,7 @@ def _visible_oauth_connectors(context: AuthContext) -> dict[str, dict]:
             "auth_methods": auth_methods,
             "oauth_client_required": connector_config.get("oauth_client_required") is True,
             "direct_access": True,
-            "desktop_available": oauth.is_oauth_config(connector_config),
+            "desktop_available": oauth.uses_user_credentials(connector_config),
         }
     return found
 
@@ -145,6 +146,13 @@ async def list_my_connectors(context: AuthContext = Depends(auth.get_auth_contex
                       "status": "available", "expires_at": None, "scopes": "",
                       "connected_at": None, "credential_type": "none",
                   })
+        if "zhiying" in item["auth_methods"]:
+            try:
+                item["account"] = uniconnect.account((connector_id, context.user_id, context.tenant_id))
+                name = "ZHIYING_PUBLIC_URL" if os.getenv("ZHIYING_PUBLIC_URL") else "ZHIYING_URL"
+                item["key_url"] = uniconnect.trusted_url(name) + "/#agent"
+            except oauth.OAuthError:
+                status["status"] = "reauthorization_required"
         client_status = oauth.oauth_client_status(connector_id) if "oauth" in item["auth_methods"] else {}
         items.append({
             **item,
@@ -170,7 +178,7 @@ async def list_desktop_connectors(context: AuthContext = Depends(auth.get_auth_c
         if not connector:
             continue
         config = connector.get("config") or {}
-        if not oauth.is_oauth_config(config):
+        if not oauth.uses_user_credentials(config):
             continue
         status = oauth.connection_status(connector_id, context.user_id, context.tenant_id)
         items.append({
@@ -215,6 +223,7 @@ async def get_connector_oauth_app(
     except HTTPException:
         callback_url = None
     return {**client, "callback_url": callback_url,
+            "managed_desk": (connector.get("config") or {}).get("auth_type") == uniconnect.MODE,
             "oauth_enabled": oauth.is_oauth_config(connector.get("config") or {})}
 
 
@@ -250,7 +259,7 @@ async def connect_personal_access_token(
         raise HTTPException(404, "没有找到当前用户可用的连接器。")
     connector = catalog.get_connector(connector_id) or {}
     config = connector.get("config") or {}
-    if config.get("allow_personal_access_token") is not True:
+    if not oauth.uses_personal_token(config):
         raise HTTPException(422, "该连接器不支持 Personal Access Token。")
     try:
         _, discovered, policy = await mcp_runtime.connector_tools(
@@ -259,7 +268,7 @@ async def connect_personal_access_token(
         )
         tools = mcp_runtime.visible_tools(discovered, policy)
         if not tools:
-            raise oauth.OAuthError("GitHub MCP 没有返回可用的只读工具。")
+            raise oauth.OAuthError("MCP 没有返回可用的只读工具。")
         oauth.store_personal_access_token(
             connector_id, context.user_id, context.tenant_id, body.token
         )
@@ -268,13 +277,13 @@ async def connect_personal_access_token(
     except Exception as exc:
         raise HTTPException(
             422,
-            f"GitHub MCP 连接检查失败（{type(exc).__name__}），请确认 Token 有效且允许访问 GitHub MCP。",
+            f"MCP 连接检查失败（{type(exc).__name__}），请确认 Token 有效且允许访问 MCP。",
         ) from exc
     await _invalidate_connector_runtime(connector_id, context.user_id)
     return {
         "ok": True,
         "status": "connected",
-        "credential_type": "github_pat",
+        "credential_type": "github_pat" if connector_id == "github" else "personal_access_token",
         "tools": [mcp_runtime.tool_summary(tool) for tool in tools],
     }
 
@@ -299,6 +308,13 @@ async def discover_connector_tools(
         raise HTTPException(502, f"MCP 工具目录读取失败（{type(exc).__name__}）。") from exc
     tools = mcp_runtime.visible_tools(discovered, policy)
     return {"count": len(tools), "tools": [mcp_runtime.tool_summary(tool) for tool in tools]}
+
+
+def _check_desk_authorization(config, connector_id, context):
+    if config.get("auth_type") == uniconnect.MODE:
+        status = oauth.connection_status(connector_id, context.user_id, context.tenant_id)
+        if not oauth.runtime_connection_usable(status):
+            raise HTTPException(409, "知应授权已失效，请重新绑定。")
 
 
 @router.post("/{connector_id}/tools/{tool_name}/test")
@@ -332,7 +348,9 @@ async def test_connector_tool(
     except oauth.OAuthError as exc:
         raise HTTPException(409, str(exc)) from exc
     except Exception as exc:
+        _check_desk_authorization(config, connector_id, context)
         raise HTTPException(502, f"工具调用失败（{type(exc).__name__}）。") from exc
+    _check_desk_authorization(config, connector_id, context)
     return {"tool": tool_name, "result": mcp_runtime.serialize_tool_result(result)}
 
 
@@ -355,7 +373,8 @@ async def invoke_assigned_connector_tool(
     connector = catalog.get_connector(connector_id)
     if not connector:
         raise HTTPException(404, "连接器不存在或已停用。")
-    if not oauth.is_oauth_config(connector.get("config") or {}):
+    config = connector.get("config") or {}
+    if not oauth.uses_user_credentials(config):
         raise HTTPException(409, "该连接器尚未支持桌面端远程授权调用。")
     status = oauth.connection_status(connector_id, context.user_id, context.tenant_id)
     if not oauth.runtime_connection_usable(status):
@@ -373,7 +392,9 @@ async def invoke_assigned_connector_tool(
     except oauth.OAuthError as exc:
         raise HTTPException(409, str(exc)) from exc
     except Exception as exc:
+        _check_desk_authorization(config, connector_id, context)
         raise HTTPException(502, f"工具调用失败（{type(exc).__name__}）。") from exc
+    _check_desk_authorization(config, connector_id, context)
     return {
         "connector_id": connector_id,
         "tool": tool_name,
@@ -412,8 +433,12 @@ async def disconnect_connector_oauth(
     context: AuthContext = Depends(auth.get_auth_context),
 ):
     # Deletion is scoped by credential ownership, independent of current grants.
+    managed = uniconnect.binding((connector_id, context.user_id, context.tenant_id))
     removed = oauth.disconnect(connector_id, context.user_id, context.tenant_id)
     if removed:
+        if managed:
+            await uniconnect.drain()
+        audit.log("disconnect", "connector", connector_id, admin={"id": context.user_id, "username": context.username})
         await _invalidate_connector_runtime(connector_id, context.user_id)
     return {"ok": True, "disconnected": removed}
 
@@ -439,3 +464,41 @@ async def connector_oauth_callback(
         return RedirectResponse("/app/my-connectors?oauth=connected", status_code=303)
     except oauth.OAuthError:
         return RedirectResponse("/app/my-connectors?oauth=failed&reason=exchange", status_code=303)
+
+
+@router.get("/managed/zhiying/settings")
+async def desk_settings(admin: dict = Depends(auth.require_admin)):
+    try:
+        return {"url": uniconnect.endpoint()}
+    except oauth.OAuthError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+class DeskKeyInput(BaseModel):
+    token: SecretStr
+    confirm_id: str | None = None
+
+
+@router.post("/{connector_id}/zhiying")
+async def bind_desk(connector_id: str, body: DeskKeyInput,
+                    context: AuthContext = Depends(auth.get_auth_context)):
+    item = _visible_oauth_connectors(context).get(connector_id)
+    if not item or "zhiying" not in item["auth_methods"]:
+        raise HTTPException(404, "未分配该知应服务。")
+    key = (connector_id, context.user_id, context.tenant_id)
+    token = body.token.get_secret_value().strip()
+    try:
+        if body.confirm_id is None:
+            return {"account": await uniconnect.inspect_key(token)}
+        account = await uniconnect.bind(key, token, body.confirm_id)
+    except oauth.OAuthError as exc:
+        raise HTTPException(422, str(exc)) from None
+    except Exception as exc:
+        # Never echo upstream bodies, credentials, management session or SQL parameters.
+        import logging
+        logging.getLogger(__name__).warning("知应绑定失败 %s", type(exc).__name__)
+        raise HTTPException(502, "知应或网关暂时无法完成授权，请联系管理员检查服务配置。") from None
+    await _invalidate_connector_runtime(connector_id, context.user_id)
+    audit.log("bind", "connector", connector_id,
+              admin={"id":context.user_id, "username":context.username})
+    return {"account": account, "status": "connected"}

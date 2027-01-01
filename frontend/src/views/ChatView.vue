@@ -102,6 +102,10 @@
         </n-button>
       </div>
 
+      <n-alert v-if="deskToBind" type="info" :show-icon="false">
+        {{ deskToBind.has_credentials ? '知应授权已失效。' : '查询个人工单前，请先绑定知应账号。' }}请勿在聊天中发送密钥。
+        <n-button text type="primary" @click="router.push({name:'my-connectors',query:{bind:deskToBind.id,emp:currentEmp}})">前往绑定</n-button>
+      </n-alert>
       <div class="msgs" ref="msgsRef">
         <div class="message-lane">
         <section v-if="!messages.length && isMarketIntelWorkspace && routeReady && !currentEmployee" class="market-research-unavailable" aria-live="polite">
@@ -361,6 +365,22 @@ function scrollToBottom() {
 
 /* ---------- SSE 流 ---------- */
 const stream = useChatStream({ stageStates, stageDetail, messages, scrollToBottom })
+const deskToBind = ref(null)
+let deskEmployees = null
+watch([currentEmp, stream.sending], async ([emp, sending], _, onCleanup) => {
+  deskToBind.value = null
+  if (!emp || sending || (deskEmployees && !deskEmployees.has(emp))) return
+  let stale = false
+  onCleanup(() => { stale = true })
+  try {
+    const { data } = await api.get('/connectors')
+    if (stale) return
+    const desks = (data.items || []).filter(item => item.auth_methods?.includes('zhiying'))
+    deskEmployees = new Set(desks.flatMap(item => item.employee_ids || []))
+    deskToBind.value = desks.find(item => item.employee_ids?.includes(emp) &&
+      ['disconnected', 'reauthorization_required'].includes(item.status))
+  } catch { /* 连接器状态暂不可用不影响对话 */ }
+})
 
 async function setChatUrl(query, replace = false) {
   const target = { name: route.name || 'chat', query }

@@ -27,7 +27,7 @@ from app.errors import register_exception_handlers
 from app.streaming import recover_conversations
 from app.routes import router as app_router
 
-APP_VERSION = os.environ.get("APP_VERSION", "1.1.1")
+APP_VERSION = os.environ.get("APP_VERSION", "1.2.0")
 log = get_logger("app.main")
 
 # 用户被标记 must_change_password 时仍可访问的接口：登录、改密、当前用户信息。
@@ -54,8 +54,7 @@ async def lifespan(app):
     assert_production_webhook_credentials()
     catalog.seed_if_empty()
     catalog.backfill_connectors()
-    catalog.backfill_ragflow_knowledge_bases()
-    catalog.backfill_employee_kb_assignments()
+    catalog.backfill_weknora_knowledge_bases()
     catalog.backfill_subagents_if_empty()
     catalog.backfill_ontology_tools()
     catalog.backfill_employees_if_missing()
@@ -141,7 +140,8 @@ async def lifespan(app):
                 AsyncSqliteStore.from_conn_string(str(db_path("store.db"))))
         runtime.set_checkpointer(cp)
         runtime.set_store(store)
-        await runtime.warmup_all()
+        if os.getenv("AGENT_LAZY_START") != "1":
+            await runtime.warmup_all()
         await recover_conversations()
         await stack.enter_async_context(gateway_mcp_lifespan(app))
         from app import im_gateway

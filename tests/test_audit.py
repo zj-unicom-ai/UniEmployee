@@ -53,7 +53,7 @@ def _client(monkeypatch):
     app.include_router(audit_router)
     app.dependency_overrides[auth.require_admin] = lambda: {
         "id": "u_admin", "username": "admin", "role": "admin"}
-    monkeypatch.setattr(catalog, "backfill_ragflow_knowledge_bases", lambda: None)
+    monkeypatch.setattr(catalog, "backfill_weknora_knowledge_bases", lambda: None)
     return TestClient(app)
 
 

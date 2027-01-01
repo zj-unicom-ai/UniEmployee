@@ -622,11 +622,12 @@ async def _stream_run(conv_id: str, input_, user_id: str = "default", role: str 
                     tool_name, tool_args, inner_thread = _extract_interrupt(update)
                     record = approvals.create(conv_id, emp_id, tool_name, tool_args,
                                               user_id=user_id, tenant_id=tenant_id, inner_thread=inner_thread)
-                    yield sse({"type": "approval_required", "approval_id": record["approval_id"],
-                               "tool": tool_name, "args": tool_args})
+                    # 自动任务收到审批事件就会关闭流，先终结 Trace。
                     tracer.flush_pending()
                     traces.finish_run(trace_run_id, status="interrupted")
                     security_status = "interrupted"
+                    yield sse({"type": "approval_required", "approval_id": record["approval_id"],
+                               "tool": tool_name, "args": tool_args})
                     return
                 if not isinstance(update, dict):
                     continue
@@ -681,6 +682,12 @@ async def _stream_run(conv_id: str, input_, user_id: str = "default", role: str 
                             yield sse({"type": "subagent", "name": sub_name,
                                        "status": "failed" if tool_status == "error" else "completed",
                                        "output": text_of(m)[:2000]})
+                    elif isinstance(m, AIMessage) and m.additional_kwargs.get("desk_answer"):
+                        # Middleware responses have no streamed model chunks.
+                        final_answer = text_of(m)
+                        if not bot_text:
+                            bot_text = final_answer
+                            yield sse({"type": "token", "content": final_answer})
                     elif gateway and isinstance(m, AIMessage) and not m.tool_calls:
                         # 非流式模型可能只在 updates 给出最终消息，不能依赖 token 事件。
                         final_answer = text_of(m)

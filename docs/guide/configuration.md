@@ -39,7 +39,7 @@ UniEmployee 通过环境变量配置，应用启动时由 `backend/app/main.py` 
 与 `OIDC_ORG_MAP`（均为 JSON）把身份源的组和部门码映射为平台角色、组织；身份源
 原始角色不会被直接信任。启用 SSO 后，只有标记为紧急管理员的本地帐号可用密码登录。
 
-## 个人 OAuth MCP 连接器
+## 个人 MCP 连接器
 
 桌面个人连接器和 Web 端“我的连接器”需要以下服务端配置。每位用户在 Web 端自行完成服务商授权；提供商 token 由后端加密保存，不会发给桌面客户端。
 
@@ -50,6 +50,8 @@ UniEmployee 通过环境变量配置，应用启动时由 `backend/app/main.py` 
 | `CONNECTOR_OAUTH_CLIENT_SECRET_<NAME>` | 未配置 | 仅自定义 OAuth 配置引用此类环境变量时使用；不得把 client secret 原文写进 catalog |
 
 GitHub 和 Slack 预设还要求管理员注册自己的 OAuth App 并配置对应 client ID/secret。完整授权、撤权和服务商要求见 [OAuth MCP 连接器配置](./oauth-mcp-connectors.md) 与 [Web/桌面连接器链路](./connector-module-logic.md)。
+
+支持 Bearer 令牌的远程 MCP 服务可选择「个人访问令牌」，无需 OAuth 回调地址。知应自助绑定还需在平台配置 `UNICONNECT_ZHIYING_MCP_URL`、`UNICONNECT_READER_ROLE_ID`、`UNICONNECT_SESSION_FILE`、`ZHIYING_URL`，可选 `ZHIYING_PUBLIC_URL`。适配器与网关的签名配置、管理会话轮换和回收要求见[知应接入指南](./uniconnect-zhiying.md)。
 
 ## MCP 服务端网关
 
@@ -81,6 +83,7 @@ PostgreSQL 模式下应用会自动创建/迁移 7 个业务库：`catalog`（�
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
+| `AGENT_LAZY_START` | 空 | 置 `1` 跳过全员预热，首次调用时编译员工。保留 MCP 连接器能力 |
 | `MCP_DISABLED` | 空 | 置 `1` 跳过全部 MCP 连接器初始化（连接器故障不应拖垮服务启动时的保险开关） |
 | `BOCHA_API_KEY` | — | 博查联网搜索 API Key，`bocha_search` 工具依赖；缺失时该工具返回错误提示 |
 | `MARKET_INTEL_PUBLISH_WEBHOOK` | — | 市场简报发布外推地址：`publish_briefing` 经人工批准后，会把 `{title, summary, content_html, ...}` POST 到该 URL（如企业微信/钉钉群机器人） |
@@ -105,6 +108,7 @@ PostgreSQL 模式下应用会自动创建/迁移 7 个业务库：`catalog`（�
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `AUTOMATIONS_DISABLED` | 空 | 置 `1` 跳过进程内调度器（cron 任务不再触发；事件入口仍可用）。调试或禁用定时能力时使用 |
+| `AUTOMATION_TIMEOUT_SEC` | `900` | 单次流式运行时限，单位秒，取正整数。超时标记失败，不自动重放 |
 | `AUTOMATION_EXECUTION_RETENTION_DAYS` | `90` | 自动化执行历史保留天数；过期的终态记录在应用启动时清理，至少为 1 天 |
 | `AUTOMATION_WEBHOOK_TOLERANCE_SECONDS` | `300` | Webhook HMAC 时间戳允许的最大前后偏差，范围 1–3600 秒；生产请求必须携带签名 |
 
@@ -129,13 +133,15 @@ PostgreSQL 模式下应用会自动创建/迁移 7 个业务库：`catalog`（�
 | `SANDBOX_CPU` / `SANDBOX_MEMORY` | `1` / `2Gi` | 单沙箱资源上限 |
 | `SANDBOX_MAX_CONCURRENT` | `20` | 单进程并发沙箱数上限（按会话计，超限抛错） |
 
-## 知识库（RAGFlow）
+## 知识库（WeKnora）
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `RAGFLOW_BASE_URL` | `http://localhost` | RAGFlow 服务地址 |
-| `RAGFLOW_API_KEY` | — | RAGFlow API Key（UI 的 API 页面创建） |
-| `RAGFLOW_DATASET_IDS` | 空 | 逗号分隔的 dataset id 白名单；留空则检索该 key 可见的全部数据集 |
+| `WEKNORA_MCP_URL` | 空 | WeKnora 无状态 HTTP MCP 完整地址，含 /mcp/ 端点路径 |
+| `WEKNORA_MCP_TOKEN` | 空 | 端点的 Bearer 令牌，需开放 list_knowledge_bases、search_knowledge |
+| `WEKNORA_KB_IDS` | 空 | 允许的知识库 ID，逗号分隔。留空禁用检索 |
+
+三项全空时禁用。容器部署需使用容器内可达的地址。升级步骤和任务执行时限见[能力配置与执行稳定性](capability-stability.md)。
 
 ## 运维杂项
 

@@ -102,23 +102,32 @@ def build_spec(cfg: dict, model_override: str | None = None) -> EmployeeSpec:
 def invalidate(employee_id: str):
     """配置变更后丢弃缓存，下次 get_agent 重新编译。
     同时清掉该员工的全部按用户变体（emp_id|user_id）。"""
-    _agents.pop(employee_id, None)
-    _skill_bindings.pop(employee_id, None)
-    _mcp_clients.pop(employee_id, None)
-    for k in list(_agents.keys()):
-        if k.startswith(f"{employee_id}|"):
-            _agents.pop(k, None)
-            _skill_bindings.pop(k, None)
-            _mcp_clients.pop(k, None)
+    for key in list(_agents):
+        if key == employee_id or key.startswith(employee_id + "|"):
+            _retire_agent(key)
+
+
+def _retire_agent(key: str):
+    _agents.pop(key, None)
+    _skill_bindings.pop(key, None)
+    client = _mcp_clients.pop(key, None)
+    if client is not None:
+        _retired_mcp_clients.append(client)
+
+
+async def invalidate_model_cache():
+    """模型密钥、路由和默认模型可影响主员工及子代理，等待在途编译完成后统一失效。"""
+    async with _lock:
+        for key in list(_agents):
+            _retire_agent(key)
 
 
 def invalidate_user(employee_id: str, user_id: str):
-    """只丢弃某用户视角的 agent 变体，不动模板路径和其他用户。"""
-    key = f"{employee_id}|{user_id}"
-    for variant in (key, key + "|gateway"):
-        _agents.pop(variant, None)
-        _skill_bindings.pop(variant, None)
-        _mcp_clients.pop(variant, None)
+    """丢弃指定用户的默认模型、切换模型和网关变体。"""
+    prefix = f"{employee_id}|{user_id}"
+    for key in list(_agents):
+        if key in (prefix, prefix + "|gateway") or key.startswith(prefix + "|m:"):
+            _retire_agent(key)
 
 
 async def invalidate_user_runtime(employee_id: str, user_id: str):
@@ -139,12 +148,10 @@ async def invalidate_user_runtime(employee_id: str, user_id: str):
 
 def invalidate_user_agents(user_id: str):
     """丢弃某用户的全部 agent 变体（个人画像等用户级上下文变更后调用）。"""
-    suffix = f"|{user_id}"
     for k in list(_agents.keys()):
-        if k.endswith((suffix, suffix + "|gateway")):
-            _agents.pop(k, None)
-            _skill_bindings.pop(k, None)
-            _mcp_clients.pop(k, None)
+        parts = k.split("|", 2)
+        if len(parts) > 1 and parts[1] == user_id:
+            _retire_agent(k)
 
 
 async def _close_mcp_client(client) -> None:
@@ -161,6 +168,9 @@ async def _close_mcp_client(client) -> None:
     if exit_method is not None:
         try:
             await exit_method(None, None, None)
+        except NotImplementedError:
+            # Stateless MultiServerMCPClient versions retain a disabled context-manager API.
+            return
         except Exception as e:
             print(f"[mcp] 关闭 MCP client 失败（__aexit__）：{type(e).__name__}: {e}")
 
@@ -372,16 +382,16 @@ async def get_agent(employee_id: str, user_id: str | None = None,
         # SOP 同样运行时同步：即使 agent 已缓存，也先把最新 SOP 刷新进 /sops/。
         await sync_sops_to_store(employee_id, user_id)
         from app.skill_runtime import binding_signature
-        signature = binding_signature(employee_id, user_id)
-        if gateway:
-            # 授权和护栏变更后不复用旧的外部工具集合。
-            from app import guard
-            signature = (signature, cfg, guard.get_settings())
+        from app import guard
+        # 知识绑定和正文在调用时读取。编译时固定的工具、审批、连接器及护栏需重新比较。
+        static = {k: v for k, v in cfg.items()
+                  if k not in {"kbs", "kb_weknora_ids", "quick_prompts", "sop_text"}}
+        role = "admin" if not user_id else "user"
+        if user_id and not gateway:
+            role = (catalog.get_user(user_id) or {}).get("role") or "user"
+        signature = (binding_signature(employee_id, user_id), static, role, guard.get_settings())
         if key in _skill_bindings and _skill_bindings[key] != signature:
-            _agents.pop(key, None)
-            old_client = _mcp_clients.pop(key, None)
-            if old_client is not None:
-                _retired_mcp_clients.append(old_client)
+            _retire_agent(key)
         if key not in _agents:
             agent, stage_meta, mcp_client = await compile_agent(
                 build_spec(cfg, model_override=model_override),

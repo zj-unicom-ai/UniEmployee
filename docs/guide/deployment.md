@@ -41,7 +41,7 @@ curl http://localhost:8787/readyz
 
 生产化追加清单：
 
-- [ ] 在 `.env` 设置 `APP_ENV=production`；使用独立的新库接入真实数据，旧演示库先核对并隔离 `seed` 来源实体和实验 CRM 指派，移出 `workspace` 中的已知模拟 CSV（程序不自动删除），逐项核对 RAGFlow 知识库来源
+- [ ] 在 `.env` 设置 `APP_ENV=production`；使用独立的新库接入真实数据，旧演示库先核对并隔离 `seed` 来源实体和实验 CRM 指派，移出 `workspace` 中的已知模拟 CSV（程序不自动删除），逐项核对 WeKnora 知识库来源
 - [ ] `JWT_SECRET` 换随机长串；登录后立即改默认管理员密码（保持 `admin123` 时系统会强制首登改密）
 - [ ] 前面加 HTTPS 反向代理（Nginx/Caddy），不要裸露 8787
 - [ ] `LOG_FILE` 指到挂载卷，配日志轮转
@@ -51,11 +51,11 @@ curl http://localhost:8787/readyz
 
 ### 0.21.4 生产启动预检
 
-生产启动会在数据库初始化和任何种子/资源回填前拒绝以下配置：弱/占位 `JWT_SECRET`、非 PostgreSQL 后端、空/默认/过短的 PostgreSQL 密码、`AUTH_COOKIE_SECURE` 未开启、OpenSandbox 未启用或缺少 `SANDBOX_API_KEY`，以及已配置 `RAGFLOW_API_KEY` 但未设置 `RAGFLOW_DATASET_IDS` 白名单。已启用的事件自动化若没有至少 32 字节密钥，也会阻止启动。相关提示不会打印密钥内容。
+生产启动会在数据库初始化和任何种子/资源回填前拒绝以下配置：弱/占位 `JWT_SECRET`、非 PostgreSQL 后端、空/默认/过短的 PostgreSQL 密码、`AUTH_COOKIE_SECURE` 未开启、OpenSandbox 未启用或缺少 `SANDBOX_API_KEY`，以及已配置 `WEKNORA_MCP_TOKEN` 但未设置 `WEKNORA_KB_IDS` 白名单。已启用的事件自动化若没有至少 32 字节密钥，也会阻止启动。相关提示不会打印密钥内容。
 
-`.env` 会在计算 `APP_DATA_DIR` 等导入期配置前载入。生产还会检查 `workspace/data` 与配置的 `LOG_FILE` 位置是否可写。若历史目录中的 CRM 实验连接器、本体 `seed` 数据或已知模拟 CSV 尚未审核，应用会在种子和资源回填前汇总报告并停止；它不会自动删除、移动或迁移这些资产。RAGFlow 数据集内容无法由本地应用判定，启动日志会提示管理员人工核对来源与授权。
+`.env` 会在计算 `APP_DATA_DIR` 等导入期配置前载入。生产还会检查 `workspace/data` 与配置的 `LOG_FILE` 位置是否可写。若历史目录中的 CRM 实验连接器、本体 `seed` 数据或已知模拟 CSV 尚未审核，应用会在种子和资源回填前汇总报告并停止；它不会自动删除、移动或迁移这些资产。WeKnora 数据集内容无法由本地应用判定，启动日志会提示管理员人工核对来源与授权。
 
-应用无法验证反向代理是否确实只开放 HTTPS，也无法验证外部备份调度和恢复演练，因此生产启动会明确提示人工确认。企业 OIDC 仍是可选能力；未配置时请确认本地账号登录符合组织策略。`APP_ENV=development` 下不安全的 JWT/PostgreSQL/RAGFlow 配置只产生脱敏警告，不阻止开发启动。
+应用无法验证反向代理是否确实只开放 HTTPS，也无法验证外部备份调度和恢复演练，因此生产启动会明确提示人工确认。企业 OIDC 仍是可选能力；未配置时请确认本地账号登录符合组织策略。`APP_ENV=development` 下不安全的 JWT/PostgreSQL/WeKnora 配置只产生脱敏警告，不阻止开发启动。
 
 ## 形态三：已有 PostgreSQL 实例
 

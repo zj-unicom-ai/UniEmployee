@@ -7,16 +7,26 @@
 [![Python](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](backend/pyproject.toml)
 [![Vue](https://img.shields.io/badge/Vue-3.5%2B-4FC08D.svg)](frontend/package.json)
 
-UniEmployee is an enterprise platform for **building and running digital employees**: it turns the experience, business processes, and judgment standards of professional staff into AI employees that are always on duty, configurable, approval-gated, and fully observable.
+UniEmployee is a platform for **building, running, and publishing digital employees**. Teams configure each employee’s model, responsibilities, knowledge, skills, procedures, and business connectors in the web console. Members can work with employees in web chat, through connected messaging channels, or from MCP clients such as Codex.
 
-Through its five-layer capability model — **Employee → Workflow/SOP → Skill → Connector → Tool** — UniEmployee orchestrates LLMs into organizational productivity that can independently handle customer service, sales, data analysis, HR, business analysis, network operations, and more.
+**[Version 1.2.0](CHANGELOG.md)** adds personal access tokens for remote MCP servers, self-service Zhiying account binding, and optional on-demand employee loading.
+
+## Query your tickets from an MCP client
+
+Two people can ask the same employee “Which of my tickets are still open?” Each client authenticates with its own UniEmployee gateway token. The employee calls read-only tools through UniConnect. A dedicated adapter verifies the signed identity and uses the caller’s linked Zhiying account to query the REST API or MCP server.
+
+1. **Administrators** attach the connector to an employee and publish it to selected users or departments.
+2. **Members** verify their personal Zhiying key, confirm the account, and issue a gateway token scoped to the employee with `employee:invoke`. The backend encrypts the business key. Only the gateway token goes into the client configuration.
+3. **Clients** connect to `/mcp/agent` over Streamable HTTP, discover employees with `list_employees`, and submit a message with `invoke_employee`. For longer tasks, pass the returned `run_id` to `get_employee_run`.
+
+The Zhiying employee requires separate setup and is not one of the eight bundled examples. See the [employee gateway guide](docs/guide/mcp-gateway.md) and [Zhiying setup and verification guide](docs/guide/uniconnect-zhiying.md).
 
 ## Highlights
 
 - 🧑‍💼 **Digital Employee Building & Management** — Persona, model, skills, tools, knowledge bases, SOPs, and connectors are configured through a web UI; the runtime reads from the catalog database. Eight examples cover six core roles and two specialist analysis workbenches, with assignment, soft-delete, and restore. Employee YAML files are seed sources; changing them does not re-seed an existing catalog automatically.
 - 🧩 **Process Skills & SOPs** — Skills are captured as `SKILL.md` playbooks (with trigger conditions and execution steps), seeded into the Store for the model to consult on demand — no more skipping steps from memory. Critical business flows can be hardened as StateGraph state machines (with human approval nodes) to guarantee multi-step accuracy.
 - 📊 **Data Analysis & Reporting Workbench** — `xiaoshu` has a dedicated `/app/analyst` workbench with database, uploaded-table, knowledge-base, and connector data sources. SQL is protected by AST-level read-only validation, table allowlists, row limits, and server-side timeouts. Reports and market briefings render as downloadable HTML dashboards through the `REPORT_HTML_START/END` channel.
-- 📚 **Enterprise Knowledge & Business Ontology** — FAQ, product wiki, RAGFlow, and structured business ontology are integrated. Ontology features include entities, relations, multi-hop paths, customer 360, fault-impact analysis, authorized conversational write-back, provenance, and audit trails.
+- 📚 **Enterprise Knowledge & Business Ontology** — WeKnora and structured business ontology are integrated. Ontology features include entities, relations, multi-hop paths, customer 360, fault-impact analysis, authorized conversational write-back, provenance, and audit trails.
 - 🔌 **Connector & Tool Ecosystem** — Connect CRM, news, Playwright browser automation, and remote OAuth services through MCP. A separate `/mcp/agent` gateway lets third-party clients (Claude Code, Cursor, and others) invoke digital employees and authorized connectors within the scope an administrator has published. Built-in tools cover tickets, search, knowledge, documents, data analysis, ontology queries, and publishing.
 - 🧠 **Cross-Session Long-Term Memory** — Isolated by `(user_id, employee_id)`, persisted to the `store` database, and survives restarts. Digital employees remember customer preferences and keep improving.
 - 📏 **Automatic Long-Conversation Compaction** — Built on deepagents' `SummarizationMiddleware`: when a conversation hits the threshold (**85% of the model's context window**, or **170k tokens** when no window profile exists), older messages are folded into a summary, with full history saved to `/conversation_history/{thread_id}.md` for later inspection. Old tool arguments are slimmed first, and the model auto-compacts and retries on context-overrun errors — long conversations never blow the context or break.
@@ -139,7 +149,7 @@ Employee ── Digital employee (persona / model / skills / tools / KB / connec
    │
    ├── Workflow / SOP ── State-machine workflows (process hardening) & skill playbooks
    ├── Skill ── SKILL.md playbooks + frontmatter, seeded into the Store
-   ├── Connector ── MCP connectors (CRM / news / RAGFlow knowledge)
+   ├── Connector ── MCP connectors (CRM / news / WeKnora knowledge)
    └── Tool ── Atomic tools (tickets / search / knowledge / docs / data analysis)
 ```
 
@@ -155,13 +165,13 @@ The ceiling of a digital employee's capability is its depth of understanding of 
 - **Provenance** — answers trace back to original documents and section slices, supporting verification and audit.
 - **Retrieval debugging** — admins can type a question and instantly see which knowledge fragments hit, from which documents, with what relevance — making knowledge governable.
 
-The current release ships with a product FAQ knowledge base, markdown product wiki retrieval, RAGFlow deep-knowledge integration, and a structured business ontology with schema, entity, relation, multi-hop path, customer 360, fault-impact, and audited write-back capabilities. Knowledge is assigned per employee, and retrieval results carry source citations.
+The current release ships with WeKnora knowledge retrieval, and a structured business ontology with schema, entity, relation, multi-hop path, customer 360, fault-impact, and audited write-back capabilities. Knowledge is assigned per employee, and retrieval results carry source citations.
 
 ## Built-in Digital Employees
 
 | Employee | Role | Skills | Connectors |
 |----------|------|--------|------------|
-| `unicom-presale` | Presales customer service (Zhejiang Unicom) | Presales consulting playbook (RAGFlow business KB retrieval) | — |
+| `unicom-presale` | Presales customer service (Zhejiang Unicom) | Presales consulting playbook (WeKnora business KB retrieval) | — |
 | `xiaoshu` | Data analyst | Data analysis, SQL root-cause analysis, frontend design, reporting | — |
 | `xiaoxiao` | Sales advisor | Enterprise sales, solution doc generation | CRM |
 | `hrbp` | HR partner | HR assistant, ontology write-back | — |
@@ -193,7 +203,7 @@ UniEmployee/
 │   │   ├── scheduler.py      # Automation scheduler loop
 │   │   ├── sandbox_mgr.py    # Per-conversation OpenSandbox management
 │   │   ├── workflows/        # StateGraph state-machine workflows
-│   │   ├── connectors/       # MCP client connectors (stdio, remote HTTP OAuth)
+│   │   ├── connectors/       # MCP client connectors (stdio, OAuth, personal tokens, Zhiying adapter)
 │   │   ├── mcp_gateway/      # Inbound MCP service for Claude Code / Cursor and similar clients
 │   │   ├── approvals.py      # HITL approval tickets (persisted + timeout-reject)
 │   │   ├── traces.py         # Execution tracing (traces DB)
@@ -236,11 +246,12 @@ Quick local start: `docker compose up -d db` (7 databases are created automatica
 | `JWT_EXPIRE_HOURS` | `24` | Token lifetime (hours) |
 | `LOG_LEVEL` / `LOG_FILE` | `INFO` / empty | Log level / file path |
 | `DB_BACKEND` / `POSTGRES_*` | `postgres` | Database backend and connection params (host/port/user/password/db prefix) |
-| `APP_VERSION` | `1.1.1` | Printed at /health and in logs; can be overridden |
+| `APP_VERSION` | `1.2.0` | Printed at /health and in logs; can be overridden |
 | `PRODUCT_WIKI_DIR` | `product-wiki/` | Markdown product-KB directory for the sales skill |
-| `RAGFLOW_BASE_URL` / `RAGFLOW_API_KEY` / `RAGFLOW_DATASET_IDS` | — | RAGFlow integration (optional) |
+| `WEKNORA_MCP_URL` / `WEKNORA_MCP_TOKEN` / `WEKNORA_KB_IDS` | — | WeKnora integration (optional) |
 | `SANDBOX_ENABLED` / `SANDBOX_DOMAIN` / `SANDBOX_IMAGE` | off / `localhost:8090` / `uniemployee/sandbox:py312-data` | OpenSandbox switch, service address, and image |
 | `SANDBOX_MAX_CONCURRENT` / `SANDBOX_TTL_MINUTES` | `20` / `30` | Sandbox concurrency and idle TTL |
+| `AGENT_LAZY_START` | off | Set to `1` to compile employees on first use instead of warming up every employee at startup |
 | `MCP_DISABLED` / `AUTOMATIONS_DISABLED` | off | Skip MCP initialization or automation scheduling |
 | `ANALYST_QUERY_TIMEOUT_SEC` / `ANALYST_QUERY_MAX_ROWS` | `30` / `1000` | Analyst SQL timeout and server-side row cap |
 | `MAX_ATTACHMENT_SIZE` / `CONV_RECOVER_LIMIT` | `20MB` / `2000` | Attachment limit and startup conversation recovery cap |

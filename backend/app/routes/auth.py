@@ -46,12 +46,17 @@ def _desktop_tokens(user: dict, method: str) -> dict:
 
 
 @router.post("/desktop/refresh")
-async def desktop_refresh(body: DesktopRefreshIn):
+async def desktop_refresh(body: DesktopRefreshIn, employee_gateway: bool = False):
     user = find_desktop_session(body.refresh_token)
     if (not user or (user["login_method"] == "password" and not auth.local_login_allowed(user))
             or (user["login_method"] == "sso" and not auth.oidc_enabled())):
         raise HTTPException(401, "桌面登录已失效，请重新登录")
-    return {"token": auth.create_token(user, expires_by=user["expires_at"])}
+    result = {"token": auth.create_token(user, expires_by=user["expires_at"])}
+    if employee_gateway:
+        from app.mcp_gateway import desktop
+        if desktop.enabled():
+            result["employee_token"] = desktop.issue(user, body.refresh_token)
+    return result
 
 
 @router.post("/desktop/logout", status_code=204)

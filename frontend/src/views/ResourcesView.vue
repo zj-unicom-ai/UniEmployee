@@ -54,21 +54,21 @@
             <div class="card-head"><span class="card-name">{{ kb.name }}</span></div>
             <div class="card-id">{{ kb.id }}</div>
             <div class="card-desc">{{ kb.description }}</div>
-            <div class="card-desc" style="margin-top:4px">RAGFlow Dataset：{{ kb.ragflow_dataset_id || '未配置' }}</div>
+            <div class="card-desc" style="margin-top:4px">WeKnora 知识库：{{ kb.weknora_kb_id || '未配置' }}</div>
             <div class="card-acts"><n-button v-if="isAdmin" size="tiny" quaternary @click="openModal('kbs', kb)">编辑</n-button><n-button v-if="isAdmin" size="tiny" quaternary type="error" @click="delItem('kbs', kb.id)">删除</n-button></div>
           </div>
         </div>
         <div style="margin-top:24px">
-          <div class="res-toolbar"><span class="res-title">RAGFlow 数据集</span></div>
-          <div v-if="ragflowDatasets.length" class="card-grid">
-            <div v-for="d in ragflowDatasets" :key="d.id" class="res-card tech-card">
+          <div class="res-toolbar"><span class="res-title">WeKnora 数据集</span></div>
+          <div v-if="weknoraDatasets.length" class="card-grid">
+            <div v-for="d in weknoraDatasets" :key="d.id" class="res-card tech-card">
               <div class="card-name">{{ d.name }}</div>
               <div class="card-id">{{ d.id }}</div>
-              <div class="card-desc">{{ d.document_count || 0 }} 文档 · {{ d.chunk_count || 0 }} 片段</div>
+              <div class="card-desc">{{ d.description || '无描述' }}</div>
             </div>
           </div>
           <div v-else class="res-empty">
-            {{ ragflowError || (ragflowConfigured ? 'RAGFlow 未返回数据集' : 'RAGFlow 未配置（RAGFLOW_API_KEY）') }}
+            {{ weknoraError || (weknoraConfigured ? 'WeKnora 未返回数据集' : 'WeKnora 未配置（WEKNORA_MCP_TOKEN）') }}
           </div>
         </div>
       </n-tab-pane>
@@ -137,10 +137,10 @@
           <n-switch v-model:value="modalForm.needsApproval" />
           <template #extra>开启后，员工调用该工具将挂起等待人工审批（approve / reject），修改即时生效于引用该工具的员工</template>
         </n-form-item>
-        <n-form-item v-if="modalType === 'kbs'" label="RAGFlow Dataset">
-          <n-select v-model:value="modalForm.ragflow_dataset_id" :options="ragflowOptions" clearable filterable placeholder="选择或留空使用全局 RAGFLOW_DATASET_IDS" />
-          <template v-if="ragflowError" #extra>
-            <span style="color:#d03050">{{ ragflowError }}</span>
+        <n-form-item v-if="modalType === 'kbs'" label="WeKnora 知识库">
+          <n-select v-model:value="modalForm.weknora_kb_id" :options="weknoraOptions" clearable filterable placeholder="留空则停用该库检索" />
+          <template v-if="weknoraError" #extra>
+            <span style="color:#d03050">{{ weknoraError }}</span>
           </template>
         </n-form-item>
         <n-form-item v-if="modalType === 'skills'" label="技能文件">
@@ -200,9 +200,23 @@
     <n-modal v-model:show="remoteMcpModalShow" preset="card" title="添加远程 MCP" style="width:560px;max-width:92vw">
       <n-form label-placement="top" size="small">
         <n-form-item label="连接器名称"><n-input v-model:value="remoteMcpForm.name" placeholder="例如 Notion、Linear 或内部知识库" /></n-form-item>
-        <n-form-item label="MCP 地址"><n-input v-model:value="remoteMcpForm.url" placeholder="https://mcp.example.com/mcp" /></n-form-item>
+        <n-form-item v-if="remoteMcpForm.authType !== 'uniconnect_zhiying'" label="MCP 地址"><n-input v-model:value="remoteMcpForm.url" placeholder="https://mcp.example.com/mcp" /></n-form-item>
         <n-form-item label="说明"><n-input v-model:value="remoteMcpForm.description" type="textarea" :rows="2" /></n-form-item>
-        <n-alert type="info" :show-icon="false">此连接器使用 OAuth 2.0，由每位用户分别登录。初始策略只开放只读工具；保存后再分配给指定成员。</n-alert>
+        <n-form-item label="用户认证">
+          <n-radio-group v-model:value="remoteMcpForm.authType">
+            <n-space>
+              <n-radio value="uniconnect_zhiying">知应工单（用户自助绑定）</n-radio>
+              <n-radio value="oauth2">OAuth 2.0 授权</n-radio>
+              <n-radio value="personal_access_token">个人访问令牌（UniConnect 等）</n-radio>
+            </n-space>
+          </n-radio-group>
+        </n-form-item>
+        <n-alert type="info" :show-icon="false">
+          <template v-if="remoteMcpForm.authType === 'uniconnect_zhiying'">使用服务器预设的知应虚拟服务。成员只需验证知应个人密钥，系统自动维护网关授权。</template>
+          <template v-else-if="remoteMcpForm.authType === 'personal_access_token'">成员在「连接器 → 详情」分别绑定本人的网关令牌。请勿使用共享令牌。</template>
+          <template v-else>每位成员分别登录授权。</template>
+          初始策略只开放只读工具。保存后再分配给指定成员。
+        </n-alert>
       </n-form>
       <template #footer><n-space><n-button @click="remoteMcpModalShow = false">取消</n-button><n-button type="primary" :loading="remoteMcpSaving" @click="saveRemoteMcp">添加</n-button></n-space></template>
     </n-modal>
@@ -271,9 +285,9 @@ const auth = useAuthStore()
 const isAdmin = computed(() => auth.isAdmin)
 
 const catalog = ref({})
-const ragflowDatasets = ref([])
-const ragflowError = ref('')
-const ragflowConfigured = ref(true)
+const weknoraDatasets = ref([])
+const weknoraError = ref('')
+const weknoraConfigured = ref(true)
 const activeTab = ref('skills')
 const sopExpanded = reactive({})
 
@@ -284,11 +298,10 @@ const editing = ref(null)
 const viewSkill = ref(null)
 const skillContent = ref('')
 const skillFile = ref(null)
-const modalForm = reactive({ id: '', name: '', description: '', ragflow_dataset_id: '', content: '', config: '', title: '', keywords: '', needsApproval: false })
-const ragflowOptions = computed(() => (ragflowDatasets.value || []).map(d => ({
+const modalForm = reactive({ id: '', name: '', description: '', weknora_kb_id: '', content: '', config: '', title: '', keywords: '', needsApproval: false })
+const weknoraOptions = computed(() => (weknoraDatasets.value || []).map(d => ({
   label: `${d.name}（${d.id}）`,
   value: d.id,
-  document_count: d.document_count,
 })))
 const modalTitleMap = {
   skills: '技能', tools: '工具', sops: 'SOP', kbs: '知识库',
@@ -321,17 +334,17 @@ async function loadCatalog() {
   } catch {}
 }
 
-async function loadRagflowDatasets() {
+async function loadWeKnoraDatasets() {
   if (!auth.isAdmin) return
   try {
-    const { data } = await api.get('/admin/ragflow/datasets')
-    ragflowDatasets.value = data.datasets || []
-    ragflowConfigured.value = !!data.configured
-    ragflowError.value = data.error || ''
+    const { data } = await api.get('/admin/weknora/datasets')
+    weknoraDatasets.value = data.datasets || []
+    weknoraConfigured.value = !!data.configured
+    weknoraError.value = data.error || ''
   } catch (e) {
-    ragflowDatasets.value = []
-    ragflowConfigured.value = false
-    ragflowError.value = e.response?.data?.error || e.message || '加载失败'
+    weknoraDatasets.value = []
+    weknoraConfigured.value = false
+    weknoraError.value = e.response?.data?.error || e.message || '加载失败'
   }
 }
 
@@ -347,7 +360,7 @@ async function openModal(type, item = null) {
     modalForm.id = item.id || ''
     modalForm.name = item.name || ''
     modalForm.description = item.description || ''
-    modalForm.ragflow_dataset_id = item.ragflow_dataset_id || ''
+    modalForm.weknora_kb_id = item.weknora_kb_id || ''
     modalForm.content = item.content || ''
     modalForm.needsApproval = !!item.needs_approval
     modalForm.config = typeof item.config === 'string' ? item.config : JSON.stringify(item.config, null, 2)
@@ -417,6 +430,7 @@ async function saveItem() {
 
   const base = type === 'kbs' ? `/admin/knowledge-bases` : `/admin/${type}`
   const payload = { ...modalForm }
+  if (type === 'kbs') payload.weknora_kb_id ||= ''
   delete payload.needsApproval // 仅工具编辑弹窗使用的本地状态
   try {
     if (isEdit) {
@@ -457,7 +471,7 @@ const filteredConnectors = computed(() => {
 
 const remoteMcpModalShow = ref(false)
 const remoteMcpSaving = ref(false)
-const remoteMcpForm = reactive({ name: '', url: '', description: '' })
+const remoteMcpForm = reactive({ name: '', url: '', description: '', authType: 'oauth2' })
 
 const editConnectorShow = ref(false)
 const editConnectorTarget = ref(null)
@@ -481,7 +495,7 @@ async function loadConnectors() {
         if (setup.oauth_enabled && !setup.callback_url) missing.push('回调地址')
         if (setup.oauth_enabled && !setup.configured) missing.push('OAuth App')
         return { ...item, setupType: missing.length ? 'warning' : 'info',
-          setupLabel: !setup.oauth_enabled ? '无需个人 OAuth' : missing.length ? `待配置：${missing.join('、')}` : '可发起授权（未验证连通性）' }
+          setupLabel: setup.managed_desk ? '知应自助绑定' : !setup.oauth_enabled ? '无需个人 OAuth' : missing.length ? `待配置：${missing.join('、')}` : '可发起授权（未验证连通性）' }
       } catch {
         return { ...item, setupType: 'warning', setupLabel: '配置状态读取失败' }
       }
@@ -524,18 +538,22 @@ async function addPreset(preset) {
 }
 
 function openRemoteMcpModal() {
-  Object.assign(remoteMcpForm, { name: '', url: '', description: '' })
+  Object.assign(remoteMcpForm, { name: '', url: '', description: '', authType: 'oauth2' })
   remoteMcpModalShow.value = true
 }
 
 async function saveRemoteMcp() {
   const name = remoteMcpForm.name.trim()
-  const url = remoteMcpForm.url.trim()
-  if (!name || !url) { message.warning('请填写名称和地址'); return }
-  try { if (new URL(url).protocol !== 'https:') { message.error('地址必须使用 HTTPS'); return } } catch { message.error('地址格式无效'); return }
+  let url = remoteMcpForm.url.trim()
+  const managed = remoteMcpForm.authType === 'uniconnect_zhiying'
+  if (!name) { message.warning('请填写连接器名称'); return }
+  if (!managed) {
+    try { if (new URL(url).protocol !== 'https:') { message.error('地址必须使用 HTTPS'); return } } catch { message.error('地址格式无效'); return }
+  }
   remoteMcpSaving.value = true
   try {
-    await api.post('/admin/connectors', { name, description: remoteMcpForm.description.trim(), config: { transport: 'http', url, auth_type: 'oauth2', tool_policy: { mode: 'read_only' } } })
+    if (managed) url = (await api.get('/connectors/managed/zhiying/settings')).data.url
+    await api.post('/admin/connectors', { name, description: remoteMcpForm.description.trim(), config: { transport: 'http', url, auth_type: remoteMcpForm.authType, tool_policy: { mode: 'read_only' } } })
     message.success('已添加；现在可以分配给成员')
     remoteMcpModalShow.value = false
     await loadConnectors()
@@ -593,7 +611,7 @@ onMounted(() => {
   if (route.query.tab) activeTab.value = String(route.query.tab)
   loadCatalog()
   loadConnectors()
-  loadRagflowDatasets()
+  loadWeKnoraDatasets()
 })
 </script>
 

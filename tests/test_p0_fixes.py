@@ -104,17 +104,17 @@ def test_create_ticket_accepts_valid_urgency():
 
 def test_make_kb_search_reads_catalog_at_runtime(monkeypatch):
     """kb_search 运行时读取 catalog，不固化编译期知识库配置快照。"""
-    from app.connectors import ragflow_client
+    from app.connectors import weknora_client
     seen = {}
-    monkeypatch.setattr(ragflow_client, "is_ragflow_configured", lambda: True)
+    monkeypatch.setattr(weknora_client, "is_weknora_configured", lambda: True)
 
     def fake_retrieve(question, dataset_ids=None, top_k=5, **kwargs):
         seen["question"] = question
         seen["dataset_ids"] = dataset_ids
         seen["top_k"] = top_k
-        return [{"content": "新 RAGFlow 内容", "dataset_id": "ds-new", "similarity": 0.91}]
+        return [{"content": "新 WeKnora 内容", "dataset_id": "ds-new", "similarity": 0.91}]
 
-    monkeypatch.setattr(ragflow_client, "retrieve_ragflow", fake_retrieve)
+    monkeypatch.setattr(weknora_client, "retrieve_weknora", fake_retrieve)
     spec = EmployeeSpec(
         id="emp_kb", name="知识库测试", role="tester",
         model="openai:deepseek-chat", persona="测试",
@@ -123,17 +123,17 @@ def test_make_kb_search_reads_catalog_at_runtime(monkeypatch):
     monkeypatch.setattr(
         catalog,
         "get_employee_config",
-        lambda emp: {"id": emp, "kb_ragflow_datasets": {"kb1": "ds-new"}},
+        lambda emp: {"id": emp, "kb_weknora_ids": {"kb1": "ds-new"}},
     )
 
     fn = make_kb_search(spec, user_id=None)
     out = fn.invoke({"query": "新品"})
-    assert "新 RAGFlow 内容" in out
+    assert "新 WeKnora 内容" in out
     assert seen == {"question": "新品", "dataset_ids": ["ds-new"], "top_k": 3}
 
 
-def test_admin_create_employee_syncs_ragflow_kbs_before_save(monkeypatch):
-    """新建员工选择 RAGFlow 数据集时，保存前先把最新数据集回填进 catalog。"""
+def test_admin_create_employee_syncs_weknora_kbs_before_save(monkeypatch):
+    """新建员工选择 WeKnora 数据集时，保存前先把最新数据集回填进 catalog。"""
     from app import auth
     from app.routes.admin import router as admin_router
 
@@ -141,9 +141,9 @@ def test_admin_create_employee_syncs_ragflow_kbs_before_save(monkeypatch):
 
     def fake_backfill():
         calls.append(1)
-        catalog.create_kb("ds-001", "产品库", "", ragflow_dataset_id="ds-001")
+        catalog.create_kb("ds-001", "产品库", "", weknora_kb_id="ds-001")
 
-    monkeypatch.setattr(catalog, "backfill_ragflow_knowledge_bases", fake_backfill)
+    monkeypatch.setattr(catalog, "backfill_weknora_knowledge_bases", fake_backfill)
     app = FastAPI()
     app.include_router(admin_router)
     app.dependency_overrides[auth.require_admin] = lambda: {"id": "u_admin", "role": "admin"}
@@ -157,17 +157,17 @@ def test_admin_create_employee_syncs_ragflow_kbs_before_save(monkeypatch):
     assert r.status_code == 200
     assert calls == [1]
     cfg = catalog.get_employee_config("emp_rf2")
-    assert cfg["kb_ragflow_datasets"] == {"ds-001": "ds-001"}
+    assert cfg["kb_weknora_ids"] == {"ds-001": "ds-001"}
 
 
-def test_admin_save_employee_without_kbs_skips_ragflow_sync(monkeypatch):
-    """员工保存未选择知识库时，不触发 RAGFlow 同步（避免无谓网络调用）。"""
+def test_admin_save_employee_without_kbs_skips_weknora_sync(monkeypatch):
+    """员工保存未选择知识库时，不触发 WeKnora 同步（避免无谓网络调用）。"""
     from app import auth
     from app.routes.admin import router as admin_router
 
     calls = []
     monkeypatch.setattr(
-        catalog, "backfill_ragflow_knowledge_bases",
+        catalog, "backfill_weknora_knowledge_bases",
         lambda: calls.append(1),
     )
     app = FastAPI()

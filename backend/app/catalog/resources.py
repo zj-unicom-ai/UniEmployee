@@ -125,34 +125,34 @@ def employees_using_tool(tool_id: str) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
-# 知识库管理（含 RAGFlow dataset 映射）
+# 知识库管理（含 WeKnora dataset 映射）
 # ---------------------------------------------------------------------------
 
-def create_kb(kb_id: str, name: str, description: str = "", ragflow_dataset_id: str = "") -> str:
+def create_kb(kb_id: str, name: str, description: str = "", weknora_kb_id: str = "") -> str:
     con = _conn()
     con.execute(
-        "INSERT INTO knowledge_bases(id,name,description,ragflow_dataset_id) VALUES(?,?,?,?) "
+        "INSERT INTO knowledge_bases(id,name,description,weknora_kb_id) VALUES(?,?,?,?) "
         "ON CONFLICT(id) DO UPDATE SET name=excluded.name, description=excluded.description, "
-        "ragflow_dataset_id=excluded.ragflow_dataset_id, "
+        "weknora_kb_id=excluded.weknora_kb_id, "
         "deleted_at=NULL",
-        (kb_id, name, description, ragflow_dataset_id))
+        (kb_id, name, description, weknora_kb_id))
     con.commit()
     con.close()
     return kb_id
 
 
 def update_kb(kb_id: str, name: str, description: str,
-              ragflow_dataset_id: str | None = None) -> bool:
-    """更新知识库元信息；ragflow_dataset_id 传 None 表示保留原值不更新。"""
+              weknora_kb_id: str | None = None) -> bool:
+    """更新知识库元信息；weknora_kb_id 传 None 表示保留原值不更新。"""
     con = _conn()
     cur = con.cursor()
-    if ragflow_dataset_id is None:
+    if weknora_kb_id is None:
         cur.execute("UPDATE knowledge_bases SET name=?, description=? WHERE id=?",
                     (name, description, kb_id))
     else:
         cur.execute(
-            "UPDATE knowledge_bases SET name=?, description=?, ragflow_dataset_id=? WHERE id=?",
-            (name, description, ragflow_dataset_id, kb_id))
+            "UPDATE knowledge_bases SET name=?, description=?, weknora_kb_id=? WHERE id=?",
+            (name, description, weknora_kb_id, kb_id))
     ok = cur.rowcount > 0
     con.commit()
     con.close()
@@ -162,7 +162,7 @@ def update_kb(kb_id: str, name: str, description: str,
 def get_kb(kb_id: str) -> dict | None:
     con = _conn()
     r = con.execute(
-        "SELECT id,name,description,ragflow_dataset_id FROM knowledge_bases "
+        "SELECT id,name,description,weknora_kb_id FROM knowledge_bases "
         "WHERE id=? AND deleted_at IS NULL", (kb_id,)).fetchone()
     con.close()
     return dict(r) if r else None

@@ -56,6 +56,8 @@ async def _loop() -> None:
     while True:
         try:
             await _tick()
+            from app.connectors.uniconnect import drain
+            await drain()
         except Exception:
             log.exception("调度 tick 异常")
         await asyncio.sleep(INTERVAL)

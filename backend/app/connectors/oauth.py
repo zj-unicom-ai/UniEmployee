@@ -58,10 +58,34 @@ def is_oauth_config(config: dict[str, Any] | None) -> bool:
     return str(cfg.get("auth_type") or "").strip().lower() == "oauth2"
 
 
+def uses_personal_token(config: dict) -> bool:
+    return config.get("auth_type") == "personal_access_token" or (
+        is_oauth_config(config) and config.get("allow_personal_access_token") is True
+    )
+
+
+def uses_user_credentials(config: dict | None) -> bool:
+    return is_oauth_config(config) or uses_personal_token(config or {}) or (config or {}).get("auth_type") == "uniconnect_zhiying"
+
+
 def validate_connector_config(config: Any) -> None:
     """Reject malformed configs and secrets that would otherwise be stored in plaintext."""
     if not isinstance(config, dict):
         raise OAuthError("连接器 config 必须是 JSON 对象。")
+    if config.get("auth_type") == "uniconnect_zhiying":
+        from app.connectors import uniconnect
+        uniconnect.validate(config)
+    if config.get("auth_type") == "personal_access_token":
+        try:
+            url = urlparse(str(config.get("url", "")))
+            _ = url.port
+        except ValueError as exc:
+            raise OAuthError("MCP 地址格式无效。") from exc
+        if (url.scheme != "https" or not url.hostname or url.username is not None
+                or url.query or url.fragment or config.get("transport") not in ("http", "streamable_http")):
+            raise OAuthError("个人令牌连接器须使用不含凭证、查询参数或片段的 HTTPS MCP 地址。")
+        if set(config) - {"url", "transport", "auth_type", "tool_policy"}:
+            raise OAuthError("个人令牌连接器不允许配置共享凭证或附加参数。")
     if config.get("oauth_client_secret") or config.get("client_secret"):
         raise OAuthError(
             "连接器配置不能保存 client secret 原文；请使用 CONNECTOR_OAUTH_CLIENT_SECRET_ 环境变量引用。"
@@ -84,6 +108,8 @@ def configuration_signature(config: dict[str, Any] | None) -> str:
 def clear_connector(connector_id: str) -> None:
     """Remove OAuth client registrations, pending flows, and user grants."""
     con = _conn()
+    from app.connectors.uniconnect import detach
+    detach(con, "connector_id=?", (connector_id,))
     con.execute("DELETE FROM connector_oauth_clients WHERE connector_id=?", (connector_id,))
     con.execute("DELETE FROM connector_oauth_states WHERE connector_id=?", (connector_id,))
     con.execute("DELETE FROM connector_oauth_connections WHERE connector_id=?", (connector_id,))
@@ -808,7 +834,7 @@ def store_personal_access_token(
     _fernet()
     token = str(token or "").strip()
     if not token or len(token) > 4096:
-        raise OAuthError("GitHub Personal Access Token 无效。")
+        raise OAuthError("个人访问令牌无效。")
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     credentials = {
         "access_token": token,
@@ -816,7 +842,7 @@ def store_personal_access_token(
         "expires_at": None,
         "token_type": "Bearer",
         "scope": "",
-        "credential_type": "github_pat",
+        "credential_type": "github_pat" if connector_id == "github" else "personal_access_token",
     }
     con = _conn()
     con.execute(
@@ -955,6 +981,8 @@ def runtime_connection_usable(status: dict[str, Any]) -> bool:
 
 def disconnect(connector_id: str, user_id: str, tenant_id: str) -> bool:
     con = _conn()
+    from app.connectors.uniconnect import detach, WHERE
+    detach(con, WHERE, (connector_id, user_id, tenant_id))
     result = con.execute(
         "DELETE FROM connector_oauth_connections WHERE connector_id=? AND user_id=? AND tenant_id=?",
         (connector_id, user_id, tenant_id),
@@ -1002,20 +1030,26 @@ async def _refresh_credentials(
     *,
     force: bool = False,
     previous_access_token: str | None = None,
+    request_url: httpx.URL | None = None,
 ) -> str:
     key = (tenant_id, user_id, connector_id)
     lock = _refresh_locks.setdefault(key, asyncio.Lock())
     async with lock:
         credentials, _ = _connection_credentials(connector_id, user_id, tenant_id)
         access = str(credentials.get("access_token") or "")
-        if credentials.get("credential_type") == "github_pat":
+        if credentials.get("credential_type") == "uniconnect_zhiying":
+            from app.connectors.uniconnect import access_token, endpoint
+            if request_url != httpx.URL(endpoint()):
+                raise OAuthReauthorizationRequired("知应网关地址已变更，请重新加载连接器。")
+            return await access_token((connector_id, user_id, tenant_id), credentials, force, previous_access_token)
+        if credentials.get("credential_type") in {"github_pat", "personal_access_token"}:
             if not access:
-                raise OAuthReauthorizationRequired("GitHub Personal Access Token 缺失，请重新连接。")
+                raise OAuthReauthorizationRequired("个人访问令牌缺失，请重新连接。")
             if force and access == previous_access_token:
                 _save_refreshed_credentials(
                     connector_id, user_id, tenant_id, credentials, "reauthorization_required"
                 )
-                raise OAuthReauthorizationRequired("GitHub Personal Access Token 已被拒绝，请重新连接。")
+                raise OAuthReauthorizationRequired("个人访问令牌已被拒绝，请重新连接。")
             return access
         expires_at = credentials.get("expires_at")
         still_valid = not expires_at or int(expires_at) > int(time.time()) + _REFRESH_SKEW_SECONDS
@@ -1087,7 +1121,7 @@ class _ConnectorBearerAuth(httpx.Auth):
 
     async def async_auth_flow(self, request: httpx.Request):
         token = await _refresh_credentials(
-            self.connector_id, self.user_id, self.tenant_id
+            self.connector_id, self.user_id, self.tenant_id, request_url=request.url
         )
         request.headers["Authorization"] = f"Bearer {token}"
         response = yield request
@@ -1095,7 +1129,7 @@ class _ConnectorBearerAuth(httpx.Auth):
             await response.aread()
             token = await _refresh_credentials(
                 self.connector_id, self.user_id, self.tenant_id,
-                force=True, previous_access_token=token,
+                force=True, previous_access_token=token, request_url=request.url,
             )
             request.headers["Authorization"] = f"Bearer {token}"
             yield request

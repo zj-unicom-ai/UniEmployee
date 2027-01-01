@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
 
+import { callEmployeeTool, employeeTool, listEmployeeTools } from "./uniemployee-employees.js";
+
+type PlatformAuth = { baseUrl: string; token: string; employeeToken?: string };
+
 type DesktopSession = {
   refreshToken?: string;
   apiBaseUrl?: string;
@@ -82,12 +86,13 @@ function errorMessage(value: unknown, fallback: string): string {
 async function refreshPlatformToken(
   session: DesktopSession,
   fetchImpl: FetchLike,
-): Promise<{ baseUrl: string; token: string }> {
+  employees = false,
+): Promise<PlatformAuth> {
   const baseUrl = apiBaseUrl(session.apiBaseUrl);
   if (typeof session.refreshToken !== "string" || !session.refreshToken.trim()) {
     throw new Error("桌面端 UniEmployee 登录已失效，请重新登录。");
   }
-  const response = await fetchImpl(apiUrl(baseUrl, "/api/auth/desktop/refresh"), {
+  const response = await fetchImpl(apiUrl(baseUrl, "/api/auth/desktop/refresh" + (employees ? "?employee_gateway=true" : "")), {
     method: "POST",
     redirect: "error",
     headers: { "Content-Type": "application/json" },
@@ -100,7 +105,8 @@ async function refreshPlatformToken(
       ? "桌面端 UniEmployee 登录已过期，请重新登录。"
       : errorMessage(body, "无法续期 UniEmployee 桌面登录。"));
   }
-  return { baseUrl, token: body.token };
+  const employeeToken = typeof body.employee_token === "string" ? body.employee_token : undefined;
+  return { baseUrl, token: body.token, employeeToken };
 }
 
 async function platformRequest(
@@ -132,10 +138,9 @@ function toolName(connectorId: string, name: string): string {
 }
 
 async function connectorTools(
-  session: DesktopSession,
+  auth: PlatformAuth,
   fetchImpl: FetchLike,
 ): Promise<{ baseUrl: string; token: string; tools: ToolEntry[] }> {
-  const auth = await refreshPlatformToken(session, fetchImpl);
   const payload = await platformRequest(auth.baseUrl, auth.token, "/api/connectors/desktop", fetchImpl);
   const connectors = isRecord(payload) && Array.isArray(payload.items)
     ? payload.items.filter((item): item is Connector => isRecord(item)
@@ -223,11 +228,20 @@ async function handleRpcRequest(
     try {
       const session = await sessionProvider();
       if (!session) return { jsonrpc: "2.0", id: request.id, result: { tools: [] } };
-      const listed = await connectorTools(session, fetchImpl);
+      const auth = await refreshPlatformToken(session, fetchImpl, true);
+      const [connectors, employees] = await Promise.allSettled([
+        connectorTools(auth, fetchImpl), listEmployeeTools(auth, fetchImpl),
+      ]);
+      if (connectors.status === "rejected" && (employees.status === "rejected" || !employees.value.length)) {
+        throw connectors.reason;
+      }
+      const tools = connectors.status === "fulfilled"
+        ? connectors.value.tools.map(({ connectorId: _id, remoteToolName: _name, ...tool }) => tool)
+        : [];
       return {
         jsonrpc: "2.0",
         id: request.id,
-        result: { tools: listed.tools.map(({ connectorId: _id, remoteToolName: _name, ...tool }) => tool) },
+        result: { tools: [...tools, ...(employees.status === "fulfilled" ? employees.value : [])] },
       };
     } catch (error) {
       return rpcError(request, -32603, error instanceof Error ? error.message : "读取个人连接器失败。");
@@ -240,7 +254,12 @@ async function handleRpcRequest(
     try {
       const session = await sessionProvider();
       if (!session) throw new Error("请先登录 UniEmployee。");
-      const listed = await connectorTools(session, fetchImpl);
+      const auth = await refreshPlatformToken(session, fetchImpl, employeeTool(name));
+      if (employeeTool(name)) {
+        const result = await callEmployeeTool(auth, fetchImpl, name, args);
+        return { jsonrpc: "2.0", id: request.id, result };
+      }
+      const listed = await connectorTools(auth, fetchImpl);
       const tool = listed.tools.find((item) => item.name === name);
       if (!tool) throw new Error("连接器已撤销或工具已不可用，请刷新工具目录后重试。");
       const result = await platformRequest(

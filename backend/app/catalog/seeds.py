@@ -298,7 +298,7 @@ def seed_if_empty():
 
     # --- tools（本地工具注册表）---
     tools = [
-        ("kb_search", "知识库检索", "基于 RAGFlow 向量检索知识库", "local", None),
+        ("kb_search", "知识库检索", "基于 WeKnora 混合检索知识库", "local", None),
         ("create_ticket", "工单登记", "登记客服工单（需人工审批）", "local",
          json.dumps(["approve", "reject"])),
         ("start_refund", "退款流程", "发起退款（需人工审批）", "local",
@@ -913,98 +913,29 @@ def backfill_workspace_paths():
                       f"{type(e).__name__}: {e}")
 
 
-def backfill_ragflow_knowledge_bases():
-    """从 RAGFlow 同步真实知识库列表到 catalog。
-
-    catalog 中只保留真实存在于 RAGFlow 的 dataset。旧本地逻辑库或演示库
-    会软删除；若旧库已映射到某个 RAGFlow dataset，会先迁移员工绑定。
-    """
-    from app.connectors import ragflow_client
-    if not ragflow_client.is_ragflow_configured():
+def backfill_weknora_knowledge_bases():
+    """仅增补新库。保留管理员别名、解绑、软删除及历史映射。"""
+    from app.connectors import weknora_client
+    if not weknora_client.is_weknora_configured():
         return
     try:
-        datasets = ragflow_client.list_datasets()
-    except Exception as e:
-        print(f"[seed] RAGFlow 知识库同步失败，已跳过：{type(e).__name__}: {e}")
+        datasets = weknora_client.list_datasets()
+    except Exception as exc:
+        print(f"[seed] WeKnora 同步失败，保留现有目录：{type(exc).__name__}")
         return
-    dataset_ids = [d["id"] for d in datasets if d.get("id")]
-    if not dataset_ids:
-        return
-
     con = _conn()
-    cur = con.cursor()
-    for d in datasets:
-        dataset_id = d.get("id")
-        if not dataset_id:
-            continue
-        cur.execute(
-            "INSERT OR IGNORE INTO knowledge_bases(id,name,description,ragflow_dataset_id) "
-            "VALUES(?,?,?,?)",
-            (dataset_id, d.get("name") or dataset_id, d.get("description") or "", dataset_id))
-        cur.execute(
-            "UPDATE knowledge_bases SET name=?, description=?, ragflow_dataset_id=?, deleted_at=NULL "
-            "WHERE id=?",
-            (d.get("name") or dataset_id, d.get("description") or "", dataset_id, dataset_id))
-
-    # 旧 catalog 知识库如果已映射到真实 RAGFlow dataset，先把员工绑定迁移过去。
-    for row in cur.execute(
-        "SELECT id, ragflow_dataset_id FROM knowledge_bases "
-        "WHERE deleted_at IS NULL AND ragflow_dataset_id IS NOT NULL AND ragflow_dataset_id != ''"
-    ).fetchall():
-        old_id = row["id"]
-        dataset_id = row["ragflow_dataset_id"]
-        if old_id == dataset_id or dataset_id not in dataset_ids:
-            continue
-        cur.execute(
-            "INSERT OR IGNORE INTO employee_kbs(employee_id,kb_id) "
-            "SELECT employee_id, ? FROM employee_kbs WHERE kb_id=?",
-            (dataset_id, old_id))
-        cur.execute("DELETE FROM employee_kbs WHERE kb_id=?", (old_id,))
-
-    now = time.strftime("%Y-%m-%d %H:%M:%S")
-    placeholders = ",".join("?" for _ in dataset_ids)
-    cur.execute(
-        f"UPDATE knowledge_bases SET deleted_at=? WHERE deleted_at IS NULL "
-        f"AND (ragflow_dataset_id IS NULL OR ragflow_dataset_id='' "
-        f"OR ragflow_dataset_id NOT IN ({placeholders}) OR id != ragflow_dataset_id)",
-        (now, *dataset_ids))
-    cur.execute(
-        "DELETE FROM employee_kbs WHERE kb_id NOT IN "
-        "(SELECT id FROM knowledge_bases WHERE deleted_at IS NULL)")
-    con.commit()
-    con.close()
-
-
-# 内置员工知识库指派：按 RAGFlow 数据集名称绑定（dataset id 随环境变化，
-# 名称是稳定约定；只在数据集存在时补绑，不覆盖管理员手动增删）。
-EMPLOYEE_KB_ASSIGN = {
-    "xiaoxiao": ["浙江联通自研产品Wiki", "产品知识库", "客户档案"],
-    "unicom-presale": ["浙江联通业务知识库"],
-    "net-ops": ["算网运营知识库"],
-}
-
-
-def backfill_employee_kb_assignments():
-    """把内置员工按数据集名称绑定到已同步的 RAGFlow 知识库（幂等补缺）。"""
-    con = _conn()
-    cur = con.cursor()
-    for emp_id, kb_names in EMPLOYEE_KB_ASSIGN.items():
-        if not cur.execute(
-            "SELECT 1 FROM employees WHERE id=? AND deleted_at IS NULL", (emp_id,)
-        ).fetchone():
-            continue
-        for name in kb_names:
-            row = cur.execute(
-                "SELECT id FROM knowledge_bases "
-                "WHERE name=? AND deleted_at IS NULL AND ragflow_dataset_id IS NOT NULL "
-                "AND ragflow_dataset_id != ''",
-                (name,)).fetchone()
-            if row:
-                cur.execute(
-                    "INSERT OR IGNORE INTO employee_kbs(employee_id,kb_id) VALUES(?,?)",
-                    (emp_id, row["id"]))
-    con.commit()
-    con.close()
+    try:
+        for kb in datasets:
+            if con.execute("SELECT 1 FROM knowledge_bases WHERE weknora_kb_id=?",
+                           (kb["id"],)).fetchone():
+                continue
+            con.execute(
+                "INSERT OR IGNORE INTO knowledge_bases(id,name,description,weknora_kb_id) "
+                "VALUES(?,?,?,?)",
+                (kb["id"], kb["name"], kb.get("description") or "", kb["id"]))
+        con.commit()
+    finally:
+        con.close()
 
 
 def backfill_subagents_if_empty():

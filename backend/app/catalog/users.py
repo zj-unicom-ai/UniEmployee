@@ -4,7 +4,7 @@ import json
 import time
 import uuid
 from . import orgs as orgs_mod
-from .db import _conn, _soft_delete_row
+from .db import _conn
 
 
 # ---------------------------------------------------------------------------
@@ -219,6 +219,8 @@ def update_user(user_id: str, role: str | None = None, status: str | None = None
     ok = cur.rowcount > 0
     if status is not None and status != "active":
         cur.execute("DELETE FROM desktop_sessions WHERE user_id=?", (user_id,))
+        from app.connectors.uniconnect import remove_user
+        remove_user(con, user_id)
     con.commit()
     con.close()
     return ok
@@ -250,7 +252,11 @@ def set_must_change_password(user_id: str, flag: bool = True) -> bool:
 
 
 def delete_user(user_id: str) -> bool:
-    return _soft_delete_row("users", user_id)
+    from app.connectors.uniconnect import remove_user, transaction
+    with transaction() as con:
+        remove_user(con, user_id)
+        return con.execute("UPDATE users SET deleted_at=? WHERE id=? AND deleted_at IS NULL",
+                           (time.strftime("%Y-%m-%d %H:%M:%S"), user_id)).rowcount > 0
 
 
 # ---------------------------------------------------------------------------

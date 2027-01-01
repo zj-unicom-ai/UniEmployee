@@ -294,3 +294,36 @@ def test_market_daily_seed_migrates_only_legacy_prompt():
     automations.update("auto_seed_market_daily_brief", prompt=custom_prompt)
     automations.backfill_seeds()
     assert automations.get("auto_seed_market_daily_brief")["prompt"] == custom_prompt
+
+
+def test_empty_stream_is_not_success(monkeypatch):
+    from app import streaming
+
+    async def empty(*args, **kwargs):
+        yield 'data: {"type":"token","content":"  "}\n\n'
+
+    monkeypatch.setattr(streaming, "_stream_run", empty)
+    auto = _mk_cron()
+    result = asyncio.run(automations.execute(auto, trigger="manual"))
+    assert result["status"] == "error"
+    assert automations.get_execution(result["execution_id"])["status"] == "error"
+    assert automations.get(auto["id"])["last_status"] == "error"
+
+
+def test_timeout_closes_stream_and_records_failure(monkeypatch):
+    from app import streaming
+    closed = []
+
+    async def stalled(*args, **kwargs):
+        try:
+            yield 'data: {"type":"token","content":"partial"}\n\n'
+            await asyncio.sleep(10)
+        finally:
+            closed.append(True)
+
+    monkeypatch.setenv("AUTOMATION_TIMEOUT_SEC", "1")
+    monkeypatch.setattr(streaming, "_stream_run", stalled)
+    auto = _mk_cron()
+    result = asyncio.run(automations.execute(auto, trigger="manual"))
+    assert result["status"] == "error" and "超时" in result["error"]
+    assert closed and automations.get_execution(result["execution_id"])["status"] == "error"

@@ -191,3 +191,33 @@ def test_missing_stdio_transport_is_filled_and_one_broken_connector_keeps_health
     assert seen['crm']['transport']=='stdio'
     assert seen['newsnow']['transport']=='stdio'
     assert 'healthy_lookup' in [t.name for t in tools]
+
+
+def test_stalled_connector_does_not_block_employee_tools(monkeypatch):
+    monkeypatch.delenv("MCP_DISABLED", raising=False)
+    monkeypatch.setenv("MCP_DISCOVERY_TIMEOUT_SEC", "0.1")
+    cancelled = []
+
+    @tool
+    def lookup() -> str:
+        """测试工具。"""
+        return "ok"
+
+    class Client:
+        def __init__(self, servers):
+            pass
+
+        async def get_tools(self, server_name):
+            if server_name == "slow":
+                try:
+                    await asyncio.sleep(10)
+                finally:
+                    cancelled.append(server_name)
+            return [lookup]
+
+    monkeypatch.setattr(compiler, "MultiServerMCPClient", Client)
+    spec = EmployeeSpec(id="emp", name="员工", role="测试", model="test", persona="测试",
+                        mcp_servers={name: {"command": "test"} for name in ["slow", "healthy"]})
+    tools, _ = asyncio.run(compiler._assemble_tools(spec))
+    assert cancelled == ["slow"]
+    assert [t.name for t in tools].count("lookup") == 1
