@@ -54,7 +54,14 @@ def identity(user_id, tenant):
         raise oauth.OAuthError("平台账号不可用。")
     kind, issuer = source()
     if kind == "platform_user_id":
-        return dict(tenant=tenant, issuer=issuer, kind=kind, value=_value(kind, user_id))
+        subject = dict(tenant=tenant, issuer=issuer, kind=kind, value=_value(kind, user_id))
+        if os.getenv("ZHIYING_AUTO_MOBILE") == "1" and user["role"] == "user":
+            with closing(catalog._conn()) as con:
+                row = con.execute("SELECT phone,revision FROM verified_mobiles WHERE tenant=? AND user_id=?",
+                                  (tenant, user_id)).fetchone()
+            if row:
+                subject.update(mobile=row["phone"], revision=row["revision"])
+        return subject
     column = {"employee_number": "employee_no", "phone_number": "verified_phone"}[kind]
     with closing(catalog._conn()) as con:
         rows = con.execute(

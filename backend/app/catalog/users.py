@@ -222,6 +222,7 @@ def update_user(user_id: str, role: str | None = None, status: str | None = None
         cur.execute("DELETE FROM desktop_sessions WHERE user_id=?", (user_id,))
         from app.connectors.uniconnect import remove_user
         remove_user(con, user_id)
+        con.execute("DELETE FROM verified_mobiles WHERE user_id=?", (user_id,))
     con.commit()
     con.close()
     return ok

@@ -244,10 +244,31 @@ def test_legacy_identity_migration_backfills_only_verified_phone():
     con.close()
 
 
+@pytest.fixture
+def sms_sink(monkeypatch):
+    from fastapi import FastAPI, Header
+    from scripts.uniconnect.lab import serve
+    app = FastAPI()
+    codes = {}
+    token = secrets.token_hex(32)
+
+    @app.post("/sms")
+    def accept(body: dict, authorization: str = Header()):
+        assert authorization == "Bearer " + token
+        codes[body["app"], body["phone"]] = body["code"]
+        return {"ok": True}
+
+    with serve(app, "off") as port:
+        monkeypatch.setenv("SMS_TOKEN", token)
+        monkeypatch.setenv("SMS_URL", f"http://127.0.0.1:{port}/sms")
+        yield codes
+
+
 @pytest.mark.slow
 @pytest.mark.skipif(__import__("os").getenv("UE_ENTERPRISE_LAB") != "1",
                     reason="requires Docker ContextForge and local 知应")
-def test_real_enterprise_gateway(settings, monkeypatch, tmp_path):
+@pytest.mark.parametrize("mobile", [False, True], ids=["oidc", "mobile"])
+def test_real_enterprise_gateway(settings, monkeypatch, tmp_path, sms_sink, mobile):
     import os
     import subprocess
     import uuid
@@ -256,6 +277,26 @@ def test_real_enterprise_gateway(settings, monkeypatch, tmp_path):
     from scripts.uniconnect.lab import bridge, gateway, register
 
     desk = Path(os.environ.get("ZHIYING_DIR", Path.home() / "coding/kefu--demo"))
+    phones = {"linxiao": "+8613800000001", "lisi": "+8613800000002"}
+    if mobile:
+        monkeypatch.setenv("ZHIYING_AUTO_MOBILE", "1")
+        monkeypatch.setenv("ZHIYING_PLATFORM_ISSUER", "urn:uniemployee:lab")
+        monkeypatch.setenv("ZHIYING_IDENTITY_KIND", "platform_user_id")
+        monkeypatch.setenv("OIDC_ISSUER", "")
+
+    def bind_mobile(client, app, name):
+        prefix = "/api/mobile" if app == "zhiying" else "/api/auth/mobile"
+        phone = phones[name]
+        result = client.post(prefix+"/send", json={"phone": phone}).raise_for_status()
+        assert result.json() == {"ok": True}
+        assert client.post(prefix+"/send", json={"phone": phone}).status_code == 429
+        code = sms_sink[app, phone]
+        assert client.post(prefix+"/verify", json={"phone": phone, "code": "invalid"}).status_code == 400
+        data = {"phone": phone, "code": code}
+        client.post(prefix+"/verify", json=data).raise_for_status()
+        assert client.post(prefix+"/verify", json=data).status_code == 400
+        assert client.get(prefix).json()["suffix"] == phone[-4:]
+
     env = {**os.environ, "ZHIYING_DELEGATION_TENANTS": "default"}
     with subprocess.Popen(
         ["node", "scripts/uniconnect/desk.mjs", str(desk / "server.js")],
@@ -271,6 +312,8 @@ def test_real_enterprise_gateway(settings, monkeypatch, tmp_path):
                 with httpx.Client(base_url=base, trust_env=False) as client:
                     user = client.post("/api/login", json=accounts[name]).raise_for_status().json()
                     ids[name] = user["id"]
+                    if mobile:
+                        bind_mobile(client, "zhiying", name)
                     client.post("/api/tickets", json={
                         "title": "企业测试-" + name, "description": "隔离验证",
                         "department": "信息技术部", "key": str(uuid.uuid4()),
@@ -293,10 +336,28 @@ def test_real_enterprise_gateway(settings, monkeypatch, tmp_path):
                     config = dict(transport="http", url=endpoint, auth_type=uc.ENTERPRISE,
                                   tool_policy={"mode": "read_only"})
                     catalog.create_connector("desk", "知应", config=config)
-                    a, b = sso("E001"), sso("E002")
-                    catalog.replace_connector_user_assignments("desk", "default", [a, b])
+                    if mobile:
+                        from app import auth
+                        from app.main import app
+                        from scripts.uniconnect.lab import serve
+                        from test_zhiying_self_service import client_at
+                        password = secrets.token_urlsafe(20)
+                        a, b = [catalog.users.create_user(n, auth.hash_password(password)) for n in phones]
+                        with serve(app, "off") as web:
+                            for n in phones:
+                                with client_at(f"http://127.0.0.1:{web}", n, password) as client:
+                                    bind_mobile(client, "uniemployee", n)
+                    else:
+                        a, b = sso("E001"), sso("E002")
+                    if not mobile:
+                        catalog.replace_connector_user_assignments("desk", "default", [a, b])
 
                     async def verify():
+                        if mobile:
+                            with pytest.raises(oauth.OAuthError):
+                                await ent.ensure(("desk", a, "default"))
+                            assert not (await ent.directory("default", "list"))["items"]
+                            return
                         await ent.directory("default", "create", "E001", ids["linxiao"])
                         await ent.directory("default", "create", "E002", ids["lisi"])
                         keys = [("desk", u, "default") for u in (a, b)]
@@ -336,7 +397,8 @@ def test_real_enterprise_gateway(settings, monkeypatch, tmp_path):
                     for user_id in (a, b):
                         catalog.assign_employee(user_id, "desk-reader")
                     # 恢复刚才删除的映射，再从用户会话发起调用。
-                    asyncio.run(ent.directory("default", "create", "E001", ids["linxiao"]))
+                    if not mobile:
+                        asyncio.run(ent.directory("default", "create", "E001", ids["linxiao"]))
                     with serve(app, "off") as web:
                         for user_id, name, other in ((a, "linxiao", "lisi"), (b, "lisi", "linxiao")):
                             token = auth.create_token(catalog.get_user(user_id))
@@ -345,5 +407,52 @@ def test_real_enterprise_gateway(settings, monkeypatch, tmp_path):
                                 answer = chat(client)
                                 assert "企业测试-" + name in answer
                                 assert "企业测试-" + other not in answer
+                    if mobile:
+                        rows = asyncio.run(ent.directory("default", "list"))["items"]
+                        assert {x["value"]: x["account_id"] for x in rows} == {a: ids["linxiao"], b: ids["lisi"]}
+                        asyncio.run(ent.directory("default", "delete", a))
+                        with pytest.raises(oauth.OAuthError):
+                            asyncio.run(ent.ensure(("desk", a, "default")))
         finally:
             process.terminate()
+
+
+def test_mobile_verification_is_account_scoped(settings, monkeypatch, sms_sink):
+    from app import auth
+    from app.main import app
+    from app.routes import mobile
+    monkeypatch.setattr(mobile, "_pending", {})
+    monkeypatch.setattr(mobile, "_sent", {})
+    monkeypatch.setenv("ZHIYING_IDENTITY_KIND", "platform_user_id")
+    monkeypatch.setenv("ZHIYING_PLATFORM_ISSUER", "urn:uniemployee:test")
+    monkeypatch.setenv("ZHIYING_AUTO_MOBILE", "1")
+    a, b = [catalog.users.create_user(n, "!test") for n in ("a", "b")]
+    client = TestClient(app)
+    path = "/api/auth/mobile/"
+    phone = "13800000001"
+    assert client.post(path+"send", json={"phone": phone}).status_code == 401
+
+    def login(uid):
+        client.headers["Authorization"] = "Bearer "+auth.create_token(catalog.get_user(uid))
+
+    login(a)
+    assert client.post(path+"send", json={"phone": phone}).is_success
+    code = sms_sink["uniemployee", "+86"+phone]
+    payload = {"phone": phone, "code": code}
+    login(b)
+    assert client.post(path+"verify", json=payload).status_code == 400
+    login(a)
+    assert client.post(path+"verify", json=payload).is_success
+    assert ent.identity(a, "default")["mobile"] == "+86"+phone
+    login(b)
+    mobile._sent.clear()
+    assert client.post(path+"send", json={"phone": phone}).is_success
+    payload["code"] = sms_sink["uniemployee", "+86"+phone]
+    assert client.post(path+"verify", json=payload).status_code == 409
+    assert "mobile" not in ent.identity(b, "default")
+    mobile._sent.clear()
+    assert client.post(path+"send", json={"phone": phone}).is_success
+    code = sms_sink["uniemployee", "+86"+phone]
+    for _ in range(5):
+        assert client.post(path+"verify", json={"phone": phone, "code": "x"}).status_code == 400
+    assert client.post(path+"verify", json={"phone": phone, "code": code}).status_code == 400
