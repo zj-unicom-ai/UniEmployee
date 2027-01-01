@@ -1,0 +1,9 @@
+--- a/knowledge.js
++++ b/knowledge.js
+@@ -228,5 +228,6 @@
+     }
+     res.json({ saved: items.length });
+   });
++  app.locals.enterpriseConsult = consult;
+   return { published, consult, managed };
+ }

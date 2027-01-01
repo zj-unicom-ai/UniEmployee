@@ -6,9 +6,9 @@ import { installEnterpriseRoutes, installEnterpriseDirectory } from "./enterpris
 
 test("企业委托验证签名、租户、账号、用途、有效期与重放，且只返回本人工单", () => {
   const db = new DatabaseSync(":memory:");
-  db.exec(`CREATE TABLE users(id INTEGER PRIMARY KEY,username TEXT,name TEXT,department TEXT,enabled INTEGER);
+  db.exec(`CREATE TABLE users(id INTEGER PRIMARY KEY,username TEXT,name TEXT,department TEXT,enabled INTEGER,role TEXT DEFAULT 'employee');
     CREATE TABLE tickets(id INTEGER PRIMARY KEY,owner_id INTEGER,title TEXT,status TEXT,department TEXT,updated INTEGER,description TEXT,history TEXT);
-    INSERT INTO users VALUES(1,'alice','甲','一部',1),(2,'bob','乙','二部',1);
+    INSERT INTO users(id,username,name,department,enabled) VALUES(1,'alice','甲','一部',1),(2,'bob','乙','二部',1);
     INSERT INTO tickets VALUES(10,1,'甲工单','处理中','一部',1,'描述','[]'),(20,2,'乙工单','处理中','二部',2,'描述','[]');`);
   const routes = new Map();
   const app = Object.fromEntries(["get", "post", "delete"].map(method => [
@@ -82,7 +82,7 @@ test("企业委托验证签名、租户、账号、用途、有效期与重放�
 
 test("多租户知应账号须由知应管理员登记归属", () => {
   const db = new DatabaseSync(":memory:");
-  db.exec("CREATE TABLE users(id INTEGER PRIMARY KEY,username TEXT,name TEXT,department TEXT,enabled INTEGER); INSERT INTO users VALUES(1,'a','甲','一部',1);");
+  db.exec("CREATE TABLE users(id INTEGER PRIMARY KEY,username TEXT,name TEXT,department TEXT,enabled INTEGER,role TEXT DEFAULT 'employee'); INSERT INTO users(id,username,name,department,enabled) VALUES(1,'a','甲','一部',1);");
   const routes = new Map();
   const app = Object.fromEntries(["get", "post", "delete"].map(method => [
     method, (path, ...handlers) => routes.set(method + " " + path, handlers),

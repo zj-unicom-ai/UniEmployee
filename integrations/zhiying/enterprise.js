@@ -1,4 +1,5 @@
-// 知应企业身份委托。只开放本人只读工单，不授予队列或写入权限。
+// 知应企业身份委托。工单工作流按账号角色及显式开关授权。
+import { installTicketWorkflow } from "./enterprise-workflow.js";
 import { randomInt, randomUUID, createHmac, timingSafeEqual } from "node:crypto";
 
 const issuer = "uniemployee";
@@ -58,7 +59,7 @@ export function installEnterpriseRoutes(app, db, env = process.env) {
         (directory && key === secret)) return null;
     try {
       const token = req.get("Authorization")?.match(/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/)?.[1];
-      if (!token || token.length > 4096) return null;
+      if (!token || token.length > 16384) return null;
       const [head, body, sig] = token.split(".");
       const header = JSON.parse(Buffer.from(head, "base64url").toString());
       if (header.alg !== "HS256" || header.typ !== "JWT") return null;
@@ -128,12 +129,13 @@ export function installEnterpriseRoutes(app, db, env = process.env) {
         }
       }
     }
-    const account = db.prepare(`SELECT u.id,u.username,u.name,u.department,u.enabled
+    const account = db.prepare(`SELECT u.id,u.username,u.name,u.department,u.enabled,u.role
       FROM enterprise_identities i JOIN users u ON u.id=i.account_id
       WHERE i.tenant=? AND i.issuer=? AND i.kind=? AND i.value=?`)
       .get(i.tenant, i.issuer, i.kind, i.value);
     return account?.enabled && belongsToTenant(db, tenants, account.id, i.tenant) &&
-      (purpose === "resolve" || String(account.id) === c.account_id) ? account : null;
+      (purpose === "resolve" || String(account.id) === c.account_id)
+      ? {...account, payload:c.payload, tenant:i.tenant} : null;
   }
 
   const denied = res => res.status(403).json({ error: "企业身份未获授权" });
@@ -187,8 +189,10 @@ export function installEnterpriseRoutes(app, db, env = process.env) {
       "SELECT id,title,status,department,updated,description,history FROM tickets WHERE id=? AND owner_id=?",
     ).get(req.params.id, u.id);
     if (!row) return res.sendStatus(404);
-    res.json({ ...row, history: JSON.parse(row.history) });
+    const history = JSON.parse(row.history);
+    res.json({ ...row, history, version: history.length });
   });
+  if (env.ZHIYING_TICKET_WORKFLOW === "1") installTicketWorkflow(app, db, authorize, tenants);
   return { tenants, env };
 }
 

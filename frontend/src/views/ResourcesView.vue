@@ -215,13 +215,18 @@
             </n-space>
           </n-radio-group>
         </n-form-item>
+        <n-form-item v-if="remoteMcpForm.authType === 'uniconnect_zhiying_enterprise'" label="工单权限">
+          <n-checkbox v-model:checked="remoteMcpForm.workflow">启用指南中的工单工作流</n-checkbox>
+        </n-form-item>
         <n-alert type="info" :show-icon="false">
           <template v-if="remoteMcpForm.authType === 'uniconnect_rest'">成员分别绑定个人密钥。仅支持服务端登记的只读 REST 工具。</template>
           <template v-else-if="remoteMcpForm.authType === 'uniconnect_zhiying_enterprise'">使用企业身份自动匹配知应账号，成员无需绑定个人密钥。需先完成知应企业委托配置。</template>
           <template v-else-if="remoteMcpForm.authType === 'uniconnect_zhiying'">使用服务器预设的知应虚拟服务。成员只需验证知应个人密钥，系统自动维护网关授权。</template>
           <template v-else-if="remoteMcpForm.authType === 'personal_access_token'">成员在「连接器 → 详情」分别绑定本人的网关令牌。请勿使用共享令牌。</template>
           <template v-else>每位成员分别登录授权。</template>
-          初始策略只开放只读工具。保存后再分配给指定成员。
+          {{ remoteMcpForm.authType === 'uniconnect_zhiying_enterprise' && remoteMcpForm.workflow
+            ? '支持咨询、查询、提交和验收。提交与验收须经平台审批，知应管理员可查询全平台。请先启用知应端工作流。'
+            : '初始策略只开放只读工具。保存后再分配给指定成员。' }}
         </n-alert>
       </n-form>
       <template #footer><n-space><n-button @click="remoteMcpModalShow = false">取消</n-button><n-button type="primary" :loading="remoteMcpSaving" @click="saveRemoteMcp">添加</n-button></n-space></template>
@@ -232,6 +237,9 @@
       <n-form label-placement="left" :label-width="80" size="small">
         <n-form-item label="名称"><n-input v-model:value="editConnectorForm.name" /></n-form-item>
         <n-form-item label="描述"><n-input v-model:value="editConnectorForm.description" type="textarea" :rows="2" /></n-form-item>
+        <n-form-item v-if="editIsEnterprise" label="工单权限">
+          <n-checkbox v-model:checked="editDeskWorkflow">启用咨询、提交和验收，写入须经平台审批</n-checkbox>
+        </n-form-item>
         <n-form-item label="配置 JSON"><n-input v-model:value="editConnectorForm.config" type="textarea" :rows="6" placeholder='{"transport":"http","url":"https://.../mcp","auth_type":"oauth2"}' /></n-form-item>
       </n-form>
       <template #footer><n-space><n-button @click="editConnectorShow = false">取消</n-button><n-button type="primary" @click="saveEditConnector">保存</n-button></n-space></template>
@@ -506,11 +514,28 @@ const filteredConnectors = computed(() => {
 
 const remoteMcpModalShow = ref(false)
 const remoteMcpSaving = ref(false)
-const remoteMcpForm = reactive({ name: '', url: '', description: '', authType: 'oauth2' })
+const remoteMcpForm = reactive({ name: '', url: '', description: '', authType: 'oauth2', workflow: false })
 
 const editConnectorShow = ref(false)
 const editConnectorTarget = ref(null)
 const editConnectorForm = reactive({ name: '', description: '', config: '' })
+const editIsEnterprise = computed(() => {
+  try { return JSON.parse(editConnectorForm.config).auth_type === 'uniconnect_zhiying_enterprise' }
+  catch { return false }
+})
+const editDeskWorkflow = computed({
+  get() {
+    try { return JSON.parse(editConnectorForm.config).tool_policy?.mode === 'desk_workflow' }
+    catch { return false }
+  },
+  set(enabled) {
+    try {
+      const config = JSON.parse(editConnectorForm.config)
+      config.tool_policy = { mode: enabled ? 'desk_workflow' : 'read_only' }
+      editConnectorForm.config = JSON.stringify(config, null, 2)
+    } catch { /* JSON 正在编辑时保留原文 */ }
+  },
+})
 
 const assignmentModalShow = ref(false)
 const assignmentLoading = ref(false)
@@ -580,7 +605,7 @@ function openRemoteMcpModal() {
   providerOptions.value = []
   api.get('/connectors/managed/providers').then(({ data }) => { providerOptions.value = data })
     .catch(() => message.warning('无法读取 UniConnect 业务配置'))
-  Object.assign(remoteMcpForm, { name: '', url: '', description: '', authType: 'oauth2' })
+  Object.assign(remoteMcpForm, { name: '', url: '', description: '', authType: 'oauth2', workflow: false })
   remoteMcpModalShow.value = true
 }
 
@@ -598,7 +623,8 @@ async function saveRemoteMcp() {
   remoteMcpSaving.value = true
   try {
     if (managed) url = (await api.get('/connectors/managed/zhiying/settings')).data.url
-    await api.post('/admin/connectors', { name, description: remoteMcpForm.description.trim(), config: { transport: 'http', url, auth_type: remoteMcpForm.authType, tool_policy: { mode: 'read_only' } } })
+    const mode = remoteMcpForm.authType === 'uniconnect_zhiying_enterprise' && remoteMcpForm.workflow ? 'desk_workflow' : 'read_only'
+    await api.post('/admin/connectors', { name, description: remoteMcpForm.description.trim(), config: { transport: 'http', url, auth_type: remoteMcpForm.authType, tool_policy: { mode } } })
     message.success('已添加；现在可以分配给成员')
     remoteMcpModalShow.value = false
     await loadConnectors()

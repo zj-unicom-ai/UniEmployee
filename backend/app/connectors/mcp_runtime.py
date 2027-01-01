@@ -10,10 +10,20 @@ from app.catalog import resources
 from app.connectors import oauth
 
 
+DESK_WORKFLOW_TOOLS = frozenset({
+    "desk-get-current-user", "desk-consult-service-desk", "desk-submit-service-ticket",
+    "desk-list-service-tickets", "desk-get-service-ticket", "desk-review-service-ticket",
+    "desk-query-system-tickets", "desk-rest",
+})
+DESK_WRITE_TOOLS = frozenset({"desk-submit-service-ticket", "desk-review-service-ticket"})
+
+
 def tool_policy_allows(tool: Any, policy: Any) -> bool:
     """Apply connector-level tool policy before a tool reaches an agent or tester."""
     if not isinstance(policy, dict):
         return True
+    if policy.get("mode") == "desk_workflow":
+        return tool.name in DESK_WORKFLOW_TOOLS
     allowed = policy.get("allow")
     if isinstance(allowed, list) and allowed and tool.name not in {str(name) for name in allowed}:
         return False

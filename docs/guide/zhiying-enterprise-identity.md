@@ -1,6 +1,6 @@
 # 知应企业身份自动匹配
 
-企业模式允许管理员分配知应连接器后，成员直接通过数字员工或已发布的员工网关查询本人工单。成员无需进入知应创建个人密钥。个人绑定模式仍可单独使用。
+企业模式允许管理员分配知应连接器后，成员直接通过数字员工查询本人工单。启用工单工作流后，还可咨询、提交和验收。成员无需进入知应创建个人密钥。已发布的员工网关继续限制为只读。个人绑定模式仍可单独使用。
 
 ## 身份如何传递
 
@@ -34,11 +34,39 @@
 
 ```sh
 cp "$UNIEMPLOYEE_DIR/integrations/zhiying/enterprise.js" "$ZHIYING_DIR/enterprise.js"
+cp "$UNIEMPLOYEE_DIR/integrations/zhiying/enterprise-workflow.js" "$ZHIYING_DIR/enterprise-workflow.js"
 cd "$ZHIYING_DIR"
 patch -p1 < "$UNIEMPLOYEE_DIR/integrations/zhiying/server.patch"
 ```
 
 本机知应演示工程如已安装该变更，无需重复执行补丁。部署后重启知应、平台和适配器。使用 HTTPS 和受控网络。知应演示服务默认限制请求主机为回环地址，生产部署需按受信反向代理配置主机与访问控制。
+
+### 启用指南中的工单工作流
+
+1. 更新上述两个 JavaScript 文件，并在知应项目根目录应用 `workflow-knowledge.patch`。已包含 `app.locals.enterpriseConsult = consult` 的工程无需重复打补丁。
+2. 在知应和托管适配器进程中设置 `ZHIYING_TICKET_WORKFLOW=1`，重启两者。开关默认关闭。刷新 UniConnect 的知应上游，把新发现的工具关联到原有 `tickets` 虚拟服务，并关闭跨用户结果缓存。保留逐请求签名身份传播。
+3. 在 UniEmployee「资源中心 → 连接器 → 编辑」勾选「启用咨询、提交和验收，写入须经平台审批」，保存后重启平台以重新编译员工。配置 JSON 中对应 `tool_policy.mode=desk_workflow`。分配连接器及数字员工后，成员可直接使用。
+
+| 能力 | 权限 |
+| --- | --- |
+| 核对身份、咨询知识和生成草稿 | 当前已匹配账号 |
+| 查询列表和详情 | 仅本人提交的工单 |
+| 提交工单 | 用户核对草稿并在平台审批后写入，复用草稿编号可防止重复提交 |
+| 验收结果 | 仅本人「待确认」工单，平台审批后办结或填写原因退回 |
+| 管理员查询 | 仅知应管理员可查询授权租户的全平台统计及详情 |
+
+网页工作台负责人工接单和提交处理结果。外部员工网关不开放提交、验收和全平台查询。适配器要求与已批准记录的用户、租户、工具及参数一致，每条审批只能使用一次。提交超时后先查询工单，再决定是否重新提交。
+
+隔离联调命令如下，需 Docker、Node.js 24+ 和已安装依赖的知应工程。
+
+```sh
+node --test integrations/zhiying/enterprise*.test.mjs
+PYTHONPATH=backend uv run python -m pytest tests/test_desk_workflow.py -q
+UE_ENTERPRISE_LAB=1 ZHIYING_DIR="$ZHIYING_DIR" PYTHONPATH=backend \
+  uv run python -m pytest tests/test_desk_workflow_lab.py -q
+```
+
+联调使用知应内存库和一次性网关，不创建真实工单。
 
 ## 管理与使用
 

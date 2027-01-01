@@ -82,7 +82,7 @@ def identity(user_id, tenant):
     return dict(tenant=tenant, issuer=issuer, kind=kind, value=value)
 
 
-def assertion(subject, purpose, account_id=None):
+def assertion(subject, purpose, account_id=None, payload=None):
     secret = os.getenv("ZHIYING_DELEGATION_SECRET", "")
     if len(secret.encode()) < 32:
         raise oauth.OAuthError("请配置知应委托签名密钥。")
@@ -91,6 +91,8 @@ def assertion(subject, purpose, account_id=None):
                   jti=uuid.uuid4().hex, purpose=purpose, tenant=subject["tenant"], identity=subject)
     if account_id is not None:
         claims["account_id"] = str(account_id)
+    if payload is not None:
+        claims["payload"] = payload
     return jwt.encode(claims, secret, algorithm="HS256")
 
 
@@ -108,6 +110,25 @@ async def request(subject, purpose, account_id=None, ticket_id=None):
         response = await client.get(base + path, headers={"Authorization": "Bearer " + token})
     if response.status_code in (401, 403, 404):
         raise DeskIdentityError("知应企业身份未匹配、已停用或无权访问。")
+    response.raise_for_status()
+    return response.json()
+
+
+async def workflow_request(subject, account_id, purpose, payload):
+    paths = {"consult": "consult", "submit": "submit", "review": "review", "system": "system-tickets"}
+    if purpose not in paths:
+        raise oauth.OAuthError("未知工单操作。")
+    token = assertion(subject, purpose, account_id, payload)
+    async with httpx.AsyncClient(trust_env=False, timeout=30) as client:
+        response = await client.post(
+            uniconnect.trusted_url("ZHIYING_URL") + "/api/enterprise/" + paths[purpose],
+            headers={"Authorization": "Bearer " + token},
+            json={},
+        )
+    if response.status_code in (401, 403, 404):
+        raise oauth.OAuthError("无权执行该知应工单操作，或工单不存在。")
+    if response.status_code == 409:
+        raise oauth.OAuthError("工单内容或状态已变化，请重新查询并确认。")
     response.raise_for_status()
     return response.json()
 
