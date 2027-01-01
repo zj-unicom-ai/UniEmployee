@@ -523,6 +523,10 @@ def _init_model(model: str):
     request_timeout = max(0.0, float(os.environ.get("MODEL_REQUEST_TIMEOUT_SEC", "120")))
     if cfg:
         kwargs = {"use_responses_api": False}
+        # 自定义模型名（如 codex/gpt-6-luna）无法被 langchain 推断供应方，
+        # openai: 前缀即显式声明 OpenAI 兼容协议
+        if model.startswith("openai:"):
+            kwargs["model_provider"] = "openai"
         if request_timeout > 0:
             kwargs["timeout"] = request_timeout
         if cfg.get("api_key"):
