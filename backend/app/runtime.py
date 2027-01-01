@@ -359,7 +359,28 @@ async def get_agent(employee_id: str, user_id: str | None = None,
     overrides 由调用方传入（来自该用户的分配行），避免在编译层再查库。
     model_override 不为空时用指定模型编译，缓存键追加模型名以隔离不同模型的 agent。
     """
+    # 企业连接器在每轮使用前校验目录。网络请求在编译缓存锁外执行。
+    enterprise_changed = False
+    if user_id:
+        import os
+        from app.connectors import enterprise, uniconnect
+
+        user = catalog.get_user(user_id) or {}
+        cfg_for_identity = catalog.get_effective_config(user_id, employee_id) or {}
+        if os.getenv("MCP_DISABLED") != "1":
+            for cid, config in cfg_for_identity.get("mcp_servers", {}).items():
+                if config.get("auth_type") != uniconnect.ENTERPRISE:
+                    continue
+                key_for_identity = (cid, user_id, user.get("tenant_id") or "default")
+                try:
+                    enterprise_changed |= await enterprise.ensure(key_for_identity)
+                except Exception as exc:
+                    enterprise.suspend(key_for_identity)
+                    enterprise.prepare_error(exc)
+                    enterprise_changed = True
     async with _lock:
+        if enterprise_changed and user_id:
+            invalidate_user(employee_id, user_id)
         if user_id:
             key = f"{employee_id}|{user_id}"
             cfg = catalog.get_effective_config(user_id, employee_id)

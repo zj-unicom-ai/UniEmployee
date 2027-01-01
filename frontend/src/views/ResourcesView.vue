@@ -99,7 +99,7 @@
           <n-button type="primary" size="small" @click="openPresetGallery">从目录添加</n-button>
           <n-button size="small" @click="openRemoteMcpModal">自定义添加</n-button>
         </div>
-        <p class="connector-help">添加远程 MCP 后，可把它分配给指定用户。每位用户分别授权自己的服务账号。</p>
+        <p class="connector-help">添加远程 MCP 后，可把它分配给指定用户。个人模式由成员授权，企业模式使用身份映射。</p>
         <div v-if="filteredConnectors.length" class="connector-list">
           <article v-for="item in filteredConnectors" :key="item.id" class="connector-row-admin">
             <div class="connector-mark-sm">{{ item.name.slice(0,1).toUpperCase() }}</div>
@@ -110,6 +110,7 @@
               <span v-if="item.description" class="connector-desc-sm">{{ item.description }}</span>
             </div>
             <div class="connector-acts">
+              <n-button v-if="item.managedEnterprise" size="tiny" secondary @click="openEnterpriseDirectory">身份映射</n-button>
               <n-button size="tiny" secondary @click="openConnectorAssignments(item)">分配成员</n-button>
               <n-button size="tiny" secondary @click="openEditConnector(item)">编辑</n-button>
               <n-button size="tiny" quaternary type="error" @click="removeConnector(item)">删除</n-button>
@@ -201,12 +202,13 @@
       <n-form label-placement="top" size="small">
         <n-form-item label="连接器名称"><n-input v-model:value="remoteMcpForm.name" placeholder="例如 Notion、Linear 或内部知识库" /></n-form-item>
         <n-form-item v-if="remoteMcpForm.authType === 'uniconnect_rest'" label="业务服务"><n-select v-model:value="providerUrl" :options="providerOptions" placeholder="选择服务端已登记的业务服务" /></n-form-item>
-        <n-form-item v-else-if="remoteMcpForm.authType !== 'uniconnect_zhiying'" label="MCP 地址"><n-input v-model:value="remoteMcpForm.url" placeholder="https://mcp.example.com/mcp" /></n-form-item>
+        <n-form-item v-else-if="!['uniconnect_zhiying', 'uniconnect_zhiying_enterprise'].includes(remoteMcpForm.authType)" label="MCP 地址"><n-input v-model:value="remoteMcpForm.url" placeholder="https://mcp.example.com/mcp" /></n-form-item>
         <n-form-item label="说明"><n-input v-model:value="remoteMcpForm.description" type="textarea" :rows="2" /></n-form-item>
         <n-form-item label="用户认证">
           <n-radio-group v-model:value="remoteMcpForm.authType">
             <n-space>
               <n-radio value="uniconnect_rest">UniConnect 业务账号</n-radio>
+              <n-radio value="uniconnect_zhiying_enterprise">知应工单（企业身份自动匹配）</n-radio>
               <n-radio value="uniconnect_zhiying">知应工单（用户自助绑定）</n-radio>
               <n-radio value="oauth2">OAuth 2.0 授权</n-radio>
               <n-radio value="personal_access_token">个人访问令牌（UniConnect 等）</n-radio>
@@ -215,6 +217,7 @@
         </n-form-item>
         <n-alert type="info" :show-icon="false">
           <template v-if="remoteMcpForm.authType === 'uniconnect_rest'">成员分别绑定个人密钥。仅支持服务端登记的只读 REST 工具。</template>
+          <template v-else-if="remoteMcpForm.authType === 'uniconnect_zhiying_enterprise'">使用企业身份自动匹配知应账号，成员无需绑定个人密钥。需先完成知应企业委托配置。</template>
           <template v-else-if="remoteMcpForm.authType === 'uniconnect_zhiying'">使用服务器预设的知应虚拟服务。成员只需验证知应个人密钥，系统自动维护网关授权。</template>
           <template v-else-if="remoteMcpForm.authType === 'personal_access_token'">成员在「连接器 → 详情」分别绑定本人的网关令牌。请勿使用共享令牌。</template>
           <template v-else>每位成员分别登录授权。</template>
@@ -234,9 +237,37 @@
       <template #footer><n-space><n-button @click="editConnectorShow = false">取消</n-button><n-button type="primary" @click="saveEditConnector">保存</n-button></n-space></template>
     </n-modal>
 
+    <n-modal v-model:show="directoryShow" preset="card" title="知应企业身份映射" style="width:660px;max-width:92vw">
+      <n-spin :show="directoryBusy">
+        <p class="connector-help">当前租户使用 {{ directoryKindLabel }} 匹配知应账号。映射由管理员维护，成员无需个人授权。</p>
+        <p class="connector-help">身份来源 {{ directorySource || '未配置' }}</p>
+        <div v-for="row in directoryRows" :key="row.value" class="assignment-item">
+          <span>{{ row.value }} → {{ row.username }}（ID {{ row.account_id }}）</span>
+          <n-button size="tiny" type="error" quaternary @click="deleteDirectory(row)">删除</n-button>
+        </div>
+        <n-empty v-if="!directoryRows.length" description="尚无身份映射" />
+        <n-form label-placement="top" size="small" style="margin-top:16px">
+          <n-form-item :label="directoryKindLabel">
+            <n-select v-if="directoryKind === 'platform_user_id'" v-model:value="directoryValue" :options="directoryUsers" filterable placeholder="选择平台用户" />
+            <n-input v-else v-model:value="directoryValue" :placeholder="directoryKind === 'phone_number' ? '+8613800000000' : '企业工号'" />
+          </n-form-item>
+          <n-form-item label="知应账号 ID">
+            <n-input-number v-model:value="directoryAccount" :min="1" :precision="0" placeholder="知应用户的数字 ID" style="width:100%" />
+          </n-form-item>
+          <n-button type="primary" :disabled="!directoryValue || !directoryAccount" @click="createDirectory">添加映射</n-button>
+          <n-form-item label="批量导入" style="margin-top:16px">
+            <n-input v-model:value="directoryImport" type="textarea" :rows="4" placeholder="每行填写身份值,知应账号ID，每批最多 200 行" />
+          </n-form-item>
+          <n-button :disabled="!directoryImport.trim()" @click="importDirectory">导入映射</n-button>
+          <p v-if="directoryImportResult" class="connector-help">{{ directoryImportResult }}</p>
+        </n-form>
+      </n-spin>
+      <template #footer><n-button @click="directoryShow = false">关闭</n-button></template>
+    </n-modal>
+
     <!-- 分配成员 -->
     <n-modal v-model:show="assignmentModalShow" preset="card" :title="`分配连接器 · ${assignmentTarget?.name || ''}`" style="width:560px;max-width:92vw">
-      <p class="connector-help">勾选的用户可以在「连接器」页绑定自己的服务账号并调用。</p>
+      <p class="connector-help">勾选的用户可以使用该连接器。个人授权模式需要成员绑定账号，企业模式自动匹配。</p>
       <n-spin :show="assignmentLoading">
         <div v-if="assignmentUsers.length" class="assignment-list">
           <div v-for="user in assignmentUsers" :key="user.id" class="assignment-item">
@@ -244,6 +275,7 @@
               <span class="assign-name">{{ user.username }}</span>
               <span class="assign-id">{{ user.org_name || '未设置部门' }}{{ user.status === 'active' ? '' : ' · 已停用' }}</span>
             </n-checkbox>
+            <n-button v-if="assignmentTarget?.managedEnterprise" size="tiny" quaternary @click="resetEnterprise(user)">重置网关授权</n-button>
           </div>
         </div>
         <n-empty v-else description="当前租户没有可分配的启用用户" />
@@ -498,7 +530,8 @@ async function loadConnectors() {
         if (setup.oauth_enabled && !setup.callback_url) missing.push('回调地址')
         if (setup.oauth_enabled && !setup.configured) missing.push('OAuth App')
         return { ...item, setupType: missing.length ? 'warning' : 'info',
-          setupLabel: setup.managed_rest ? '业务账号自助绑定' : setup.managed_desk ? '知应自助绑定' : !setup.oauth_enabled ? '无需个人 OAuth' : missing.length ? `待配置：${missing.join('、')}` : '可发起授权（未验证连通性）' }
+          managedEnterprise: setup.managed_enterprise,
+          setupLabel: setup.managed_enterprise ? '知应企业身份匹配' : setup.managed_rest ? '业务账号自助绑定' : setup.managed_desk ? '知应自助绑定' : !setup.oauth_enabled ? '无需个人 OAuth' : missing.length ? `待配置：${missing.join('、')}` : '可发起授权（未验证连通性）' }
       } catch {
         return { ...item, setupType: 'warning', setupLabel: '配置状态读取失败' }
       }
@@ -554,7 +587,7 @@ function openRemoteMcpModal() {
 async function saveRemoteMcp() {
   const name = remoteMcpForm.name.trim()
   let url = remoteMcpForm.url.trim()
-  const managed = remoteMcpForm.authType === 'uniconnect_zhiying'
+  const managed = ['uniconnect_zhiying', 'uniconnect_zhiying_enterprise'].includes(remoteMcpForm.authType)
   if (!name) { message.warning('请填写连接器名称'); return }
   if (remoteMcpForm.authType === 'uniconnect_rest') {
     if (!providerUrl.value) { message.warning('请先选择业务服务'); return }
@@ -599,6 +632,87 @@ async function removeConnector(item) {
   catch (e) { message.error('删除失败：' + (e.response?.data?.detail || e.message)) }
 }
 
+const directoryShow = ref(false)
+const directoryBusy = ref(false)
+const directoryKind = ref('')
+const directorySource = ref('')
+const directoryRows = ref([])
+const directoryUsers = ref([])
+const directoryValue = ref('')
+const directoryAccount = ref(null)
+const directoryImport = ref('')
+const directoryImportResult = ref('')
+const directoryKindLabel = computed(() => ({
+  employee_number: '企业工号', phone_number: '已验证手机号', platform_user_id: '平台用户',
+}[directoryKind.value] || '企业身份'))
+const directoryPath = '/connectors/managed/zhiying/directory'
+
+async function refreshDirectory() {
+  const { data } = await api.get(directoryPath)
+  directoryKind.value = data.kind
+  directorySource.value = data.issuer
+  directoryRows.value = data.items
+  if (data.kind === 'platform_user_id') {
+    const { data: users } = await api.get('/admin/users')
+    directoryUsers.value = users.filter(u => u.status === 'active').map(u => ({ label: u.username, value: u.id }))
+  }
+}
+
+async function openEnterpriseDirectory() {
+  directoryShow.value = true
+  directoryRows.value = []
+  directoryValue.value = ''
+  directoryAccount.value = null
+  directoryImport.value = ''; directoryImportResult.value = ''
+  directoryBusy.value = true
+  try { await refreshDirectory() }
+  catch (e) { message.error(e.response?.data?.detail || '身份目录读取失败') }
+  finally { directoryBusy.value = false }
+}
+
+async function createDirectory() {
+  directoryBusy.value = true
+  try {
+    await api.post(directoryPath, { value: directoryValue.value.trim(), account_id: directoryAccount.value })
+    directoryValue.value = ''; directoryAccount.value = null
+    await refreshDirectory()
+    message.success('映射已添加')
+  } catch (e) { message.error(e.response?.data?.detail || '添加映射失败') }
+  finally { directoryBusy.value = false }
+}
+
+async function importDirectory() {
+  const lines = directoryImport.value.trim().split(/\r?\n/).filter(line => line.trim())
+  const entries = lines.map(line => {
+    const parts = line.split(',').map(part => part.trim())
+    return parts.length === 2 && /^\d+$/.test(parts[1]) ? { value: parts[0], account_id: Number(parts[1]) } : null
+  })
+  if (!entries.length || entries.length > 200 || entries.some(row => !row || !row.value || !Number.isSafeInteger(row.account_id) || row.account_id < 1)) {
+    message.warning('请按每行 身份值,知应账号ID 填写，最多 200 行')
+    return
+  }
+  directoryBusy.value = true
+  try {
+    const { data } = await api.post(directoryPath + '/import', { entries })
+    directoryImportResult.value = `成功 ${data.created} 条，失败 ${data.failures.length} 条` +
+      (data.failures.length ? '。' + data.failures.map(f => `第 ${f.row} 行：${f.error}`).join('；') : '')
+    if (!data.failures.length) directoryImport.value = ''
+    await refreshDirectory()
+  } catch (e) { message.error(e.response?.data?.detail || '导入失败') }
+  finally { directoryBusy.value = false }
+}
+
+async function deleteDirectory(row) {
+  if (!window.confirm('删除此身份映射？相关用户将立即失去该账号的访问权限。')) return
+  directoryBusy.value = true
+  try {
+    await api.delete(directoryPath, { data: { value: row.value } })
+    await refreshDirectory()
+    message.success('映射已删除')
+  } catch (e) { message.error(e.response?.data?.detail || '删除映射失败') }
+  finally { directoryBusy.value = false }
+}
+
 async function openConnectorAssignments(connector) {
   assignmentTarget.value = connector; assignmentModalShow.value = true; assignmentLoading.value = true; assignmentUsers.value = []
   try {
@@ -607,6 +721,14 @@ async function openConnectorAssignments(connector) {
     const granted = new Set(assigned.user_ids || [])
     assignmentUsers.value = (allUsers || []).filter(u => String(u.tenant_id || 'default') === tenantId).map(u => ({ ...u, granted: granted.has(u.id) }))
   } catch (e) { assignmentModalShow.value = false; message.error('读取分配失败：' + (e.response?.data?.detail || e.message)) } finally { assignmentLoading.value = false }
+}
+
+async function resetEnterprise(user) {
+  if (!window.confirm(`重置 ${user.username} 的知应网关授权？下次使用时将重新校验身份。`)) return
+  try {
+    await api.post(`/connectors/${encodeURIComponent(assignmentTarget.value.id)}/enterprise/reset`, { user_id: user.id })
+    message.success('网关授权已重置')
+  } catch (e) { message.error(e.response?.data?.detail || '重置失败') }
 }
 
 async function saveAssignments() {

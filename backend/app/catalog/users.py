@@ -5,6 +5,7 @@ import time
 import uuid
 from . import orgs as orgs_mod
 from .db import _conn
+from .identity_fields import employee_number, verified_phone
 
 
 # ---------------------------------------------------------------------------
@@ -93,9 +94,9 @@ def find_or_create_oidc_user(*, provider: str, issuer: str, claims: dict,
             "UPDATE users SET tenant_id=?, org_id=?, role=? WHERE id=? AND auth_provider<>?",
             (tenant_id, org_id, role, old["id"], "local"))
         con.execute(
-            "UPDATE user_identities SET email=?, employee_no=?, claims=?, updated_at=?, last_login_at=? "
+            "UPDATE user_identities SET email=?, employee_no=?, verified_phone=?, claims=?, updated_at=?, last_login_at=? "
             "WHERE issuer=? AND subject=?",
-            (str(claims.get("email") or ""), str(claims.get("employee_number") or ""),
+            (str(claims.get("email") or ""), employee_number(claims), verified_phone(claims),
              json.dumps(claims, ensure_ascii=False), now, now, issuer, subject))
         con.commit(); con.close()
         return get_user(old["id"]) or old
@@ -112,10 +113,10 @@ def find_or_create_oidc_user(*, provider: str, issuer: str, claims: dict,
         (uid, username, "!external-identity!", role, "active", tenant_id, org_id,
          provider, 0, now))
     con.execute(
-        "INSERT INTO user_identities(id,user_id,provider,issuer,subject,email,employee_no,claims,created_at,updated_at,last_login_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO user_identities(id,user_id,provider,issuer,subject,email,employee_no,verified_phone,claims,created_at,updated_at,last_login_at) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
         ("ident_" + uuid.uuid4().hex, uid, provider, issuer, subject,
-         str(claims.get("email") or ""), str(claims.get("employee_number") or ""),
+         str(claims.get("email") or ""), employee_number(claims), verified_phone(claims),
          json.dumps(claims, ensure_ascii=False), now, now, now))
     con.commit(); con.close()
     return get_user(uid)

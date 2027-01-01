@@ -411,7 +411,7 @@ async def _assemble_tools(spec: EmployeeSpec, checkpointer=None,
             ensure_connector_allowed(name)
             cfg = dict(cfg)
             from app.connectors import oauth as connector_oauth
-            if cfg.get("auth_type") in ("uniconnect_zhiying", "uniconnect_rest"):
+            if cfg.get("auth_type") in ("uniconnect_zhiying", "uniconnect_rest", "uniconnect_zhiying_enterprise"):
                 try:
                     connector_oauth.validate_connector_config(cfg)
                 except connector_oauth.OAuthError:
@@ -775,7 +775,7 @@ async def compile_agent(spec: EmployeeSpec, checkpointer, store, user_id: str | 
             interrupt_on[name] = {"allowed_decisions": ["approve", "reject"]}
     desk_middleware = []
     if spec.id == "desk-reader" and len(spec.mcp_servers) == 1 and any(
-        config.get("auth_type") == "uniconnect_zhiying" for config in spec.mcp_servers.values()
+        config.get("auth_type") in ("uniconnect_zhiying", "uniconnect_zhiying_enterprise") for config in spec.mcp_servers.values()
     ):
         from app.connectors.zhiying_reader import DeskReaderMiddleware
         desk_middleware.append(DeskReaderMiddleware())

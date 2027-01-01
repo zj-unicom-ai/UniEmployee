@@ -21,7 +21,8 @@ from app.connectors import oauth, providers
 
 MODE = "uniconnect_zhiying"
 GENERIC = "uniconnect_rest"
-MODES = (MODE, GENERIC)
+ENTERPRISE = "uniconnect_zhiying_enterprise"
+MODES = (MODE, GENERIC, ENTERPRISE)
 PERMISSIONS = ["servers.read", "servers.use", "tools.read", "tools.execute"]
 WHERE = "connector_id=? AND user_id=? AND tenant_id=?"
 log = logging.getLogger(__name__)
@@ -78,7 +79,7 @@ def validate(config):
     generic = config.get("auth_type") == GENERIC
     if config != {
         "url": providers.resolve(config.get("url")).endpoint if generic else endpoint(),
-        "auth_type": GENERIC if generic else MODE,
+        "auth_type": GENERIC if generic else (ENTERPRISE if config.get("auth_type") == ENTERPRISE else MODE),
         "transport": "http",
         "tool_policy": {"mode": "read_only"},
     }:
@@ -271,13 +272,29 @@ def account(key):
 
 async def bind(key, token, expected_id):
     profile = profile_for(key[0])
+    if (catalog.get_connector(key[0]) or {}).get("config", {}).get("auth_type") == ENTERPRISE:
+        raise oauth.OAuthError("企业授权连接器无需个人绑定。")
     info = await profile.inspect(token) if profile else await inspect_key(token)
     if info["id"] != expected_id or not authorized(key):
         raise oauth.OAuthError("账号或授权发生变化，请重新验证。")
+    await provision(key, info, token=token)
+    return info
+
+
+async def provision(key, info, *, token=None, identity=None):
+    """Issue a gateway identity only after the upstream account has been verified."""
+    if not authorized(key) or bool(token) == bool(identity):
+        raise oauth.OAuthError("账号或授权发生变化。")
+    profile = profile_for(key[0])
+    expected_id = info["id"]
     url = profile.endpoint if profile else endpoint()
     base = profile.base if profile else trusted_url("ZHIYING_URL")
     principal = "ue-" + uuid.uuid4().hex + "@example.com"
-    business = oauth._seal({"account": info, "token": token, "principal": principal})
+    business = oauth._seal(
+        {"account": info, "principal": principal, **(
+            {"identity": identity} if identity else {"token": token}
+        )}
+    )
     role = os.environ["UNICONNECT_READER_ROLE_ID"]
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", role):
         raise oauth.OAuthError("请配置网关只读角色。")
@@ -333,7 +350,7 @@ async def bind(key, token, expected_id):
             raise oauth.OAuthError("网关没有可用的只读工具或授权已撤销。")
         # Never let a superseded gateway identity read the new account.
         now = time.strftime("%Y-%m-%d %H:%M:%S")
-        auth = grant(access, GENERIC if profile else MODE)
+        auth = grant(access, ENTERPRISE if identity else (GENERIC if profile else MODE))
         with transaction() as con:
             detach(con, WHERE, key)
             con.execute(
@@ -351,7 +368,6 @@ async def bind(key, token, expected_id):
         raise
     finally:
         await drain()
-    return info
 
 
 async def access_token(key, credentials, force, previous):
@@ -408,6 +424,21 @@ def lookup(principal, profile=None):
     data = oauth._unseal(row["business_ciphertext"])
     if data["principal"] != principal:
         return None
+    mode = ((catalog.get_connector(key[0]) or {}).get("config") or {}).get("auth_type")
+    if (mode == ENTERPRISE) != ("identity" in data):
+        return None
+    if "identity" in data:
+        if not oauth.runtime_connection_usable(oauth.connection_status(*key)):
+            return None
+        from app.connectors import enterprise
+
+        try:
+            current = enterprise.identity(key[1], key[2])
+        except oauth.OAuthError:
+            return None
+        if current != data["identity"]:
+            return None
+        return {"identity": current, "id": row["external_id"]}
     return {
         "username": data["account"]["username"],
         "id": row["external_id"],

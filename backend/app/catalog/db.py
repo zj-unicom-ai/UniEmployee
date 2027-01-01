@@ -210,6 +210,23 @@ def _migrate_user_identities(con):
         email TEXT, employee_no TEXT, claims TEXT,
         created_at TEXT, updated_at TEXT, last_login_at TEXT,
         UNIQUE(issuer, subject))""")
+    if "verified_phone" not in dblayer.table_columns(con, "user_identities"):
+        import json
+        from .identity_fields import verified_phone
+
+        con.execute("ALTER TABLE user_identities ADD COLUMN verified_phone TEXT DEFAULT ''")
+        rows = con.execute("SELECT id,claims FROM user_identities").fetchall()
+        for row in rows:
+            try:
+                claims = json.loads(row["claims"] or "{}")
+                phone = verified_phone(claims) if isinstance(claims, dict) else ""
+            except (ValueError, TypeError):
+                phone = ""
+            con.execute("UPDATE user_identities SET verified_phone=? WHERE id=?", (phone, row["id"]))
+        con.execute("UPDATE user_identities SET employee_no=TRIM(employee_no) WHERE employee_no IS NOT NULL")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_identity_employee ON user_identities(issuer,employee_no)")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_identity_phone ON user_identities(issuer,verified_phone)")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_identity_user ON user_identities(user_id,issuer)")
     # 初始种子管理员是唯一可在启用 SSO 后保留密码登录的兜底帐号。
     con.execute("UPDATE users SET is_emergency_admin=1 WHERE id='u_admin'")
     con.commit()
