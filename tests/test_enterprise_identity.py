@@ -121,19 +121,21 @@ def test_managed_enterprise_provisions_and_isolates(settings, monkeypatch):
     assert "token" not in uc.lookup(issued[0])
     secret = secrets.token_hex(32)
     bridge = zhiying_bridge.create_app(settings["ZHIYING_URL"], secret, uc.lookup,
-                                       {"mcp": "aud", "rest": "rest"}, managed=True)
+                                       {"mcp": "aud", "rest": "rest"}, managed=True, publish_rest=True)
     with TestClient(bridge) as client:
-        def call(principal):
+        def call(principal, name="list_service_tickets"):
             now = int(time.time())
             signed = jwt.encode(dict(iss=ISSUER, aud="aud", id=principal, iat=now,
                                      exp=now + 30, jti=secrets.token_hex(8)), secret)
             return client.post("/mcp", headers={HEADER: signed, "Accept": "application/json, text/event-stream"},
                 json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                      "params": {"name": "list_service_tickets", "arguments": {}}}).json()["result"]
+                      "params": {"name": name, "arguments": {}}}).json()["result"]
 
         assert json.loads(call(issued[0])["content"][0]["text"])[0]["id"] == 1
         assert json.loads(call(issued[1])["content"][0]["text"])[0]["id"] == 2
+        assert json.loads(call(issued[1], "rest")["content"][0]["text"])[0]["id"] == 2
         ent.suspend(key_a)
+        assert call(issued[0], "rest")["isError"]
         assert uc.lookup(issued[0]) is None
         assert call(issued[0])["isError"]
         catalog.replace_connector_user_assignments("desk", "default", [a])

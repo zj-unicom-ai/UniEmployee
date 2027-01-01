@@ -105,3 +105,10 @@ UE_ENTERPRISE_LAB=1 PYTHONPATH=backend uv run python -m pytest tests/test_enterp
 仅在隔离的本机环境设置 `APP_ENV=development`、`LOCAL_SMS_TEST=1` 并留空 `SMS_URL` 和 `SMS_TOKEN`，知应还要求 NODE_ENV 非 production。通过回环地址直接访问，测试码为 `123456`，仍需先获取验证码。禁止对外开放测试服务。
 
 上线时关闭 LOCAL_SMS_TEST，设置 APP_ENV=production，为两端配置 SMS_URL 和 SMS_TOKEN。测试验证状态不能证明号码归属，请隔离测试数据或清除测试验证状态并通过真实短信重新验证。
+
+## 接入已有的共享 UniConnect
+
+1. 为共享实例单独生成并保管 `IDENTITY_CLAIMS_SECRET`，仅向受信的知应适配服务提供同一签名密钥。在上游 `desk` 的 `identity_propagation` 中启用 `enabled=true`、`sign_claims=true`、`mode=headers`，不要为无关上游开启全局身份转发。写入后重新读取实际配置并验证签名调用。
+2. 在托管适配服务设置 `ZHIYING_MCP_AUD` 为 desk 的网关 ID，`ZHIYING_PUBLISH_REST_TOOL=1`。这样查询 REST 列表的能力也通过 MCP 发现，沿用同一上游签名和用户范围。未使用独立 REST 路由时留空 `ZHIYING_REST_AUD`。旧模式默认不额外发布工具。
+3. 刷新 desk 后，在虚拟服务器 tickets 关联 desk-list-service-tickets、desk-get-service-ticket、desk-rest。不要在同一上游另建同名 REST 工具，刷新时手工工具可能被移除。
+4. 平台及适配服务的 `UNICONNECT_ZHIYING_MCP_URL` 与资源中心的连接器 URL 一起改为共享实例的 `/servers/<虚拟服务器 ID>/mcp`。更新平台专用管理会话文件、续期任务和只读角色 ID。按用户重新签发仅限该虚拟服务器的凭证，验证双用户查询、详情越权拒绝和匿名拒绝，再回收原网关授权并停用旧实例。
