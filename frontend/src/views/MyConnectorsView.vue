@@ -1,12 +1,12 @@
 <!-- 个人连接器：查看分配、完成个人授权并管理可用 MCP 工具。 -->
 <template>
   <div class="connector-page">
-    <header class="page-heading">
-      <div>
-        <h2>连接器</h2>
-        <p>连接你的服务账号。个人授权由 UniEmployee 加密保管，也可供已配置该连接器的数字员工使用。</p>
+    <header class="page-head">
+      <div class="page-head-text">
+        <h1 class="page-title">连接器</h1>
+        <p class="page-sub">连接你的服务账号。个人授权由 UniEmployee 加密保管，也可供已配置该连接器的数字员工使用。</p>
       </div>
-      <div class="heading-actions">
+      <div class="page-head-actions">
         <n-button secondary :loading="loading" @click="load">刷新</n-button>
         <n-button v-if="auth.isAdmin" type="primary" @click="manageConnectors">管理连接器</n-button>
       </div>
@@ -17,55 +17,61 @@
     </n-alert>
 
     <n-spin :show="loading">
-      <div v-if="items.length" class="connector-list">
-        <article v-for="item in items" :key="item.id" class="connector-row">
-          <div class="connector-mark" :class="markClass(item)">{{ markText(item) }}</div>
-          <div class="connector-summary">
-            <div class="connector-title-line">
-              <strong>{{ item.name }}</strong>
-              <n-tag v-if="item.access_revoked" size="small" type="warning">访问已撤销</n-tag>
-              <n-tag v-else-if="item.direct_access" size="small" :bordered="false" round>分配给你</n-tag>
-              <n-tag v-else size="small" :bordered="false" round type="info">员工可用</n-tag>
+      <section class="page-section">
+        <div class="section-head">
+          <h2>我的连接器</h2>
+          <span class="section-count">{{ items.length }}</span>
+        </div>
+        <div v-if="items.length" class="row-list">
+          <article v-for="item in items" :key="item.id" class="row-item">
+            <span class="row-mark">{{ markText(item) }}</span>
+            <div class="row-main">
+              <div class="row-title-line">
+                <strong>{{ item.name }}</strong>
+                <n-tag v-if="item.access_revoked" size="small" round :bordered="false" type="warning">访问已撤销</n-tag>
+                <n-tag v-else-if="item.direct_access" size="small" round :bordered="false">分配给你</n-tag>
+                <n-tag v-else size="small" round :bordered="false" type="info">员工可用</n-tag>
+              </div>
+              <div class="row-meta">
+                <span v-if="item.account">{{ item.account.name }} · {{ item.account.username }} · {{ item.account.department }}</span>
+                <span v-else>{{ item.description || '远程 MCP 连接器' }}</span>
+                <span v-if="item.direct_access">个人访问已授权</span>
+                <span v-if="item.employees?.length">数字员工：{{ item.employees.join('、') }}</span>
+                <span v-if="!item.access_revoked && !item.direct_access && !item.employees?.length">当前账号可用</span>
+              </div>
             </div>
-            <p v-if="item.account">{{ item.account.name }} · {{ item.account.username }} · {{ item.account.department }}</p>
-            <p v-else>{{ item.description || '远程 MCP 连接器' }}</p>
-            <div class="connector-origin">
-              <span v-if="item.direct_access">个人访问已授权</span>
-              <span v-if="item.employees?.length">数字员工：{{ item.employees.join('、') }}</span>
-              <span v-if="!item.access_revoked && !item.direct_access && !item.employees?.length">当前账号可用</span>
+            <n-tag :type="statusType(item.status)" size="small" round :bordered="false">{{ statusLabel(item) }}</n-tag>
+            <div class="row-actions">
+              <n-button
+                v-if="item.auth_methods?.includes('oauth') && !canUseTools(item)"
+                type="primary" size="tiny"
+                :disabled="!item.oauth_app_configured || !item.oauth_callback_url"
+                :loading="busyId === item.id + ':oauth'"
+                @click="connect(item)"
+              >{{ item.status === 'reauthorization_required' || item.status === 'refresh_required' ? '重新连接' : '连接' }}</n-button>
+              <n-button v-else-if="isManaged(item)" type="primary" size="tiny" @click="openDetails(item)">
+                {{ item.has_credentials ? '重新绑定' : '立即绑定' }}
+              </n-button>
+              <n-button v-else-if="canUseTools(item)" size="tiny" secondary @click="openDetails(item)">测试工具</n-button>
+              <n-button size="tiny" quaternary @click="openDetails(item)">详情</n-button>
             </div>
-          </div>
-          <n-tag :type="statusType(item.status)" size="small" round>{{ statusLabel(item) }}</n-tag>
-          <div class="row-actions">
-            <n-button
-              v-if="item.auth_methods?.includes('oauth') && !canUseTools(item)"
-              type="primary" size="small"
-              :disabled="!item.oauth_app_configured || !item.oauth_callback_url"
-              :loading="busyId === item.id + ':oauth'"
-              @click="connect(item)"
-            >{{ item.status === 'reauthorization_required' || item.status === 'refresh_required' ? '重新连接' : '连接' }}</n-button>
-            <n-button v-else-if="isManaged(item)" type="primary" size="small" @click="openDetails(item)">
-              {{ item.has_credentials ? '重新绑定' : '立即绑定' }}
-            </n-button>
-            <n-button v-else-if="canUseTools(item)" size="small" secondary @click="openDetails(item)">测试工具</n-button>
-            <n-button size="small" quaternary @click="openDetails(item)">详情</n-button>
-          </div>
-        </article>
-      </div>
-      <n-empty v-else-if="!loading" description="还没有分配给你的连接器">
-        <template #extra>
-          <div class="empty-help">
-            <span>管理员可以从资源中心把连接器分配给你。</span>
-            <n-button v-if="auth.isAdmin" type="primary" size="small" @click="manageConnectors">前往管理</n-button>
-          </div>
-        </template>
-      </n-empty>
+          </article>
+        </div>
+        <n-empty v-else-if="!loading" description="还没有分配给你的连接器" class="empty-box">
+          <template #extra>
+            <div class="empty-help">
+              <span>管理员可以从资源中心把连接器分配给你。</span>
+              <n-button v-if="auth.isAdmin" type="primary" size="small" @click="manageConnectors">前往管理</n-button>
+            </div>
+          </template>
+        </n-empty>
+      </section>
     </n-spin>
 
     <n-drawer v-model:show="detailsOpen" :width="680" placement="right">
       <n-drawer-content v-if="selected" :title="selected.name" closable>
         <div class="detail-intro">
-          <div class="connector-mark large" :class="markClass(selected)">{{ markText(selected) }}</div>
+          <div class="connector-mark large">{{ markText(selected) }}</div>
           <div class="detail-title">
             <strong>{{ selected.name }}</strong>
             <span>{{ selected.description || '远程 MCP 连接器' }}</span>
@@ -322,10 +328,6 @@ function markText(item) {
   return name.slice(0, 1).toUpperCase()
 }
 
-function markClass(item) {
-  return `mark-${String(item.id || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'default'}`
-}
-
 function formatDate(value) {
   if (!value) return ''
   const date = new Date(value)
@@ -506,62 +508,82 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.connector-page { max-width: 1120px; margin: 0 auto; padding: 12px 8px 40px; color: #102238; }
-.page-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 28px; }
-.page-heading h2 { margin: 0; color: #102238; font-size: 24px; font-weight: 680; letter-spacing: -.025em; }
-.page-heading p { max-width: 680px; margin: 8px 0 0; color: #6f7e91; font-size: 14px; line-height: 1.65; }
-.heading-actions { display: flex; gap: 8px; }
+.connector-page { height: 100%; overflow-y: auto; padding: 24px 28px 48px; color: #0f172a; font-family: var(--font-sans); }
+
+/* ---------- 页头 ---------- */
+.page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 18px; }
+.page-head-text { min-width: 0; }
+.page-title { margin: 0; font-size: 20px; font-weight: 700; color: #0f172a; letter-spacing: -0.01em; }
+.page-sub { margin: 6px 0 0; max-width: 720px; font-size: 13px; color: #64748b; line-height: 1.6; }
+.page-head-actions { display: flex; gap: 8px; flex-shrink: 0; }
 .notice { margin: 0 0 18px; }
-.connector-list { border-top: 1px solid #e7ebf0; }
-.connector-row { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto auto; align-items: center; gap: 16px; min-height: 92px; padding: 16px 4px; border-bottom: 1px solid #e7ebf0; }
+
+/* ---------- 分区 ---------- */
+.page-section { margin-bottom: 28px; }
+.section-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.section-head h2 { margin: 0; font-size: 15px; font-weight: 600; color: #0f172a; }
+.section-count { padding: 1px 8px; border-radius: 999px; background: #f1f5f9; color: #64748b; font-size: 11px; font-weight: 600; }
+
+/* ---------- 行式列表 ---------- */
+.row-list { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); }
+.row-item { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-bottom: 1px solid #f1f5f9; transition: background 0.15s ease; }
+.row-item:last-child { border-bottom: 0; }
+.row-item:hover { background: #f8fafc; }
+.row-mark {
+  width: 40px; height: 40px;
+  border-radius: 11px;
+  display: grid; place-items: center;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #3b82f6, #06b6d4);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+}
+.row-main { flex: 1; min-width: 0; }
+.row-title-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.row-title-line strong { min-width: 0; overflow: hidden; color: #0f172a; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.row-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; color: #64748b; font-size: 12px; }
 .row-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-.connector-mark { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid #e1e7ee; border-radius: 12px; background: #fff; color: #20364d; font-size: 19px; font-weight: 700; }
-.connector-mark.large { flex: 0 0 52px; width: 52px; height: 52px; font-size: 22px; }
-.mark-github { color: #18191b; }
-.mark-notion { color: #111; }
-.mark-crm { color: #2878c8; }
-.mark-default { color: #52657a; }
-.connector-summary { min-width: 0; }
-.connector-title-line { display: flex; align-items: center; gap: 9px; }
-.connector-title-line strong { overflow: hidden; color: #102238; font-size: 16px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
-.connector-summary p { margin: 5px 0 4px; overflow: hidden; color: #68798c; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-.connector-origin { display: flex; flex-wrap: wrap; gap: 6px 16px; color: #8795a5; font-size: 12px; }
+/* ---------- 抽屉详情 ---------- */
 .detail-intro { display: flex; align-items: center; gap: 14px; padding: 4px 0 20px; }
+.connector-mark { display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: 12px; background: linear-gradient(135deg, #3b82f6, #06b6d4); color: #fff; font-size: 17px; font-weight: 700; }
+.connector-mark.large { flex: 0 0 52px; width: 52px; height: 52px; font-size: 20px; }
 .detail-title { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; }
-.detail-title strong { color: #102238; font-size: 21px; font-weight: 680; }
-.detail-title span { color: #718095; font-size: 13px; line-height: 1.45; }
-.detail-title code { color: #9aa6b2; font-size: 11px; }
-.detail-section { padding: 20px 0; border-top: 1px solid #e8edf2; }
+.detail-title strong { color: #0f172a; font-size: 18px; font-weight: 700; }
+.detail-title span { color: #64748b; font-size: 13px; line-height: 1.6; }
+.detail-title code { color: #94a3b8; font-family: var(--font-mono); font-size: 11px; }
+.detail-section { padding: 20px 0; border-top: 1px solid #f1f5f9; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
-.section-heading h3 { margin: 0; color: #142b40; font-size: 16px; font-weight: 650; }
-.section-heading > span { color: #718095; font-size: 13px; }
-.section-copy { margin: 0; color: #718095; font-size: 13px; line-height: 1.7; }
+.section-heading h3 { margin: 0; color: #0f172a; font-size: 15px; font-weight: 600; }
+.section-heading > span { color: #64748b; font-size: 13px; }
+.section-copy { margin: 0; color: #64748b; font-size: 13px; line-height: 1.7; }
 .employee-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-.account-meta { margin: 0 0 12px; color: #718095; font-size: 12px; line-height: 1.6; }
+.account-meta { margin: 0 0 12px; color: #64748b; font-size: 12px; line-height: 1.6; }
 .auth-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .pat-input { flex: 1 1 100%; }
-.account-note { color: #718095; font-size: 13px; }
+.account-note { color: #64748b; font-size: 13px; }
 .setup-alert { margin-top: 12px; }
-.admin-setup { background: #fafbfd; }
+.admin-setup { background: #f8fafc; }
 .setup-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.setup-note { margin: 9px 0 0; color: #718095; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
-.setup-note code { color: #31475d; }
-.tool-summary { margin: -4px 0 12px; color: #8491a0; font-size: 12px; }
-.tool-list { border-top: 1px solid #edf0f3; }
-.tool-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid #edf0f3; }
-.tool-row strong { color: #21374d; font-size: 13px; font-weight: 620; }
-.tool-row p { margin: 4px 0 0; color: #7b8998; font-size: 12px; line-height: 1.5; }
+.setup-note { margin: 9px 0 0; color: #64748b; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.setup-note code { color: #334155; font-family: var(--font-mono); }
+.tool-summary { margin: -4px 0 12px; color: #94a3b8; font-size: 12px; }
+.tool-list { border-top: 1px solid #f1f5f9; }
+.tool-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid #f1f5f9; }
+.tool-row strong { color: #0f172a; font-size: 13px; font-weight: 600; }
+.tool-row p { margin: 4px 0 0; color: #64748b; font-size: 12px; line-height: 1.5; }
 .tool-test { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 14px; }
-.tool-test pre { width: 100%; max-height: 220px; overflow: auto; margin: 0; padding: 11px; border-radius: 7px; background: #f5f7fa; color: #3d4e60; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool-test pre { width: 100%; max-height: 220px; overflow: auto; margin: 0; padding: 11px; border: 1px solid #f1f5f9; border-radius: 8px; background: #f8fafc; color: #334155; font-family: var(--font-mono); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .desktop-section { padding-bottom: 6px; }
-.empty-help { display: flex; align-items: center; flex-direction: column; gap: 12px; color: #8491a0; font-size: 13px; }
+
+/* ---------- 空态 ---------- */
+.empty-box { padding: 36px 0; background: #fff; border: 1px dashed #e2e8f0; border-radius: 14px; }
+.empty-help { display: flex; align-items: center; flex-direction: column; gap: 12px; color: #94a3b8; font-size: 13px; }
+
 @media (max-width: 720px) {
-  .connector-page { padding: 4px 0 24px; }
-  .page-heading { align-items: flex-start; flex-direction: column; }
-  .connector-row { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 11px; padding: 14px 2px; }
-  .connector-row > :nth-child(3) { grid-column: 2; justify-self: start; }
-  .connector-row > :nth-child(4) { grid-column: 3; grid-row: 1 / span 2; }
-  .connector-mark { width: 40px; height: 40px; }
+  .connector-page { padding: 16px 14px 32px; }
+  .page-head { flex-direction: column; }
+  .row-item { flex-wrap: wrap; }
   .detail-intro { align-items: flex-start; flex-wrap: wrap; }
   .detail-intro > .n-tag { margin-left: 66px; }
   .setup-fields { grid-template-columns: 1fr; }

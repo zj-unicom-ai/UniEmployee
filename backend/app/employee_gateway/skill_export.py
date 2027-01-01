@@ -28,7 +28,7 @@ def build_skill(employee_id: str, name: str, description: str) -> tuple[str, byt
 
 - 使用 `invoke_employee`，传入上述 `employee_id` 和用户的 `message`。同一任务追问时复用返回的 `conversation_id`。如指定技能，从员工详情选择 `skills[].name` 传给 `pinned_skills`。
 - 保存 `run_id`。遇到 `queued` 或 `running`，用 `get_employee_run` 查询。遇到 `active_run`，新消息尚未提交，先查已有任务。不要重复提交。
-- 遇到 `interrupted`，请用户在 UniEmployee 的「MCP 网关」核对和处理审批。处理后查询原任务，再用 `resumed_run_id` 查询续跑结果。不得代替用户审批。
+- 遇到 `interrupted`，请用户在 UniEmployee 个人菜单的「待办审批」核对和处理。处理后查询原任务，再用 `resumed_run_id` 查询续跑结果。不得代替用户审批。
 - 遇到 `done` 时转述 `answer` 并保留来源。用户要求停止时使用 `cancel_employee_run` 并查询最终状态。其他异常请告知用户，不自动重试有副作用的操作。
 """
     buffer = io.BytesIO()

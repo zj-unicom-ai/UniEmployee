@@ -10,6 +10,7 @@ Department = Literal["信息技术部", "综合行政部", "财务部", "人力�
 
 AGENT_GUIDANCE = """
 知应工单操作以本次工具结果为准。用 desk-get-current-user 核对身份。
+用户询问你的技能或能做什么时，根据当前授权说明能力，不调用咨询工具，也不生成工单草稿。
 咨询或报修先调用 desk-consult-service-desk。命中时说明答案和来源，未命中时展示标题、部门和描述供用户核对。
 只有用户明确确认草稿后才调用 desk-submit-service-ticket，confirmed=true，沿用草稿 key。
 提交和验收会触发平台审批。超时先查询列表，重试沿用原 key。

@@ -413,6 +413,11 @@ async def get_agent(employee_id: str, user_id: str | None = None,
         # 知识绑定和正文在调用时读取。编译时固定的工具、审批、连接器及护栏需重新比较。
         static = {k: v for k, v in cfg.items()
                   if k not in {"kbs", "kb_weknora_ids", "quick_prompts", "sop_text"}}
+        if user_id and any(c.get("auth_type") == "uniconnect_business_analysis"
+                           for c in cfg.get("mcp_servers", {}).values()):
+            from app.connectors import business_analysis
+            tenant = (catalog.get_user(user_id) or {}).get("tenant_id") or "default"
+            static["business_analysis_identity"] = business_analysis.identity_signature(user_id, tenant)
         role = "admin" if not user_id else "user"
         if user_id and not gateway:
             role = (catalog.get_user(user_id) or {}).get("role") or "user"

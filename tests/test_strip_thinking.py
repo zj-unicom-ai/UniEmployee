@@ -76,6 +76,23 @@ def test_reconstruct_history_clean():
     assert turns[1]["content"] == "你好！有什么可以帮你？"
 
 
+def test_reconstruct_tool_preamble_goes_to_think_not_content():
+    """调工具前的开场白是过程叙述，进 think 而非回答正文，避免与最终回答开头重复。"""
+    from langchain_core.messages import ToolMessage
+    turns = reconstruct([
+        HumanMessage(content="介绍产品"),
+        AIMessage(content="万老师，我先查一下知识库。",
+                  tool_calls=[{"name": "kb_search", "args": {"q": "产品"}, "id": "t1"}]),
+        ToolMessage(content="产品目录…", tool_call_id="t1", name="kb_search"),
+        AIMessage(content="万老师，产品分为以下几类…"),
+    ])
+    ai = [t for t in turns if t["role"] == "assistant"]
+    assert len(ai) == 1
+    assert ai[0]["content"] == "万老师，产品分为以下几类…"
+    assert ai[0]["think"] == "万老师，我先查一下知识库。"
+    assert ai[0]["tool_calls"][0]["result"] == "产品目录…"
+
+
 # ---------------- _gen_title ----------------
 
 def test_gen_title_uses_cleaned_bot_text(monkeypatch):

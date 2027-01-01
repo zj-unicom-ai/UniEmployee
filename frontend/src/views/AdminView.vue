@@ -4,90 +4,92 @@
        页面化配置，卡片点击进详情页配置 -->
 <template>
   <div class="emp-list-page">
-    <div class="page-head">
-      <div>
-        <div class="page-title">员工管理</div>
-        <div class="page-sub">编排型：页面配置技能 / 工具 / 知识库 / SOP / 连接器 · 定制型：独立模块化专属工作台</div>
+    <header class="page-head">
+      <div class="page-head-text">
+        <h1 class="page-title">员工管理</h1>
+        <p class="page-sub">编排型：页面配置技能 / 工具 / 知识库 / SOP / 连接器 · 定制型：独立模块化专属工作台</p>
       </div>
-      <n-button type="primary" @click="openNew">+ 新建员工</n-button>
-    </div>
+      <div class="page-head-actions">
+        <n-button type="primary" @click="openNew">+ 新建员工</n-button>
+      </div>
+    </header>
 
     <div v-if="loading" class="page-empty">加载中…</div>
     <template v-else>
       <!-- 定制型数字员工：独立模块化开发，专属工作台入口 -->
       <section v-if="customEmployees.length" class="emp-section">
         <div class="section-head">
-          <div class="section-title">
-            <span class="section-bar custom-bar"></span>
-            定制型数字员工
-            <span class="section-count">{{ customEmployees.length }}</span>
-          </div>
-          <div class="section-desc">独立模块化开发，点击卡片进入专属工作台</div>
+          <h2>定制型数字员工</h2>
+          <span class="section-count">{{ customEmployees.length }}</span>
         </div>
-        <div class="cards">
-          <div v-for="e in customEmployees" :key="e.id" class="emp-card custom-card" @click="goCustomWorkspace(e)">
+        <p class="section-hint">独立模块化开发，点击卡片进入专属工作台</p>
+        <div class="card-grid">
+          <article v-for="e in customEmployees" :key="e.id" class="emp-card custom-card" @click="goCustomWorkspace(e)">
             <div class="card-top">
-              <div class="avatar custom-avatar">{{ (e.name || '?').slice(0, 1) }}</div>
+              <span class="emp-mark custom-mark">{{ (e.name || '?').slice(0, 1) }}</span>
               <div class="card-title">
-                <div class="name">{{ e.name }}</div>
-                <div class="role">{{ e.role || '未设置角色' }}</div>
+                <div class="card-name">{{ e.name }}</div>
+                <code class="card-id">{{ e.id }}</code>
               </div>
-              <span class="kind-tag custom-tag">定制</span>
+              <n-tag size="small" round :bordered="false" :color="{ color: '#f5f3ff', textColor: '#7c3aed', borderColor: '#f5f3ff' }">定制</n-tag>
             </div>
-            <div class="model">{{ e.model || '未设置模型' }}</div>
-            <div class="custom-card-actions">
-              <div class="card-enter">进入工作台 →</div>
-              <div>
-                <n-button size="tiny" quaternary type="primary" @click.stop="goQuickPrompts(e.id)">快捷问法</n-button>
-                <n-button size="tiny" quaternary :type="e.mcp_published ? 'success' : 'primary'"
+            <p class="card-desc">{{ e.role || '未设置角色' }}</p>
+            <div class="card-meta">
+              <code class="card-model">{{ e.model || '未设置模型' }}</code>
+            </div>
+            <div class="card-acts">
+              <span class="card-enter">进入工作台 →</span>
+              <span class="card-btns">
+                <n-button size="tiny" quaternary @click.stop="goQuickPrompts(e.id)">快捷问法</n-button>
+                <n-button size="tiny" :type="e.mcp_published ? 'success' : 'primary'"
                   @click.stop="router.push({ name: 'employee-publication', params: { id: e.id } })">
                   {{ e.mcp_published ? '已发布 · 管理' : '发布与集成' }}
                 </n-button>
-              </div>
+              </span>
             </div>
-          </div>
+          </article>
         </div>
       </section>
 
       <!-- 编排型数字员工：资源编排配置 -->
       <section v-if="composedEmployees.length" class="emp-section">
         <div class="section-head">
-          <div class="section-title">
-            <span class="section-bar composed-bar"></span>
-            编排型数字员工
-            <span class="section-count">{{ composedEmployees.length }}</span>
-          </div>
-          <div class="section-desc">通过资源编排（技能 / 工具 / 知识库 / SOP / 连接器）页面化配置</div>
+          <h2>编排型数字员工</h2>
+          <span class="section-count">{{ composedEmployees.length }}</span>
         </div>
-        <div class="cards">
-          <div v-for="e in composedEmployees" :key="e.id" class="emp-card composed-card" @click="goDetail(e.id)">
+        <p class="section-hint">通过资源编排（技能 / 工具 / 知识库 / SOP / 连接器）页面化配置</p>
+        <div class="card-grid">
+          <article v-for="e in composedEmployees" :key="e.id" class="emp-card composed-card" @click="goDetail(e.id)">
             <div class="card-top">
-              <div class="avatar composed-avatar">{{ (e.name || '?').slice(0, 1) }}</div>
+              <span class="emp-mark composed-mark">{{ (e.name || '?').slice(0, 1) }}</span>
               <div class="card-title">
-                <div class="name">{{ e.name }}</div>
-                <div class="role">{{ e.role || '未设置角色' }}</div>
+                <div class="card-name">{{ e.name }}</div>
+                <code class="card-id">{{ e.id }}</code>
               </div>
-              <span class="kind-tag composed-tag">编排</span>
+              <n-tag size="small" round :bordered="false" :color="{ color: '#eff6ff', textColor: '#2563eb', borderColor: '#eff6ff' }">编排</n-tag>
             </div>
-            <div class="model">{{ e.model || '未设置模型' }}</div>
-            <div class="stats">
+            <p class="card-desc">{{ e.role || '未设置角色' }}</p>
+            <div class="card-meta">
+              <code class="card-model">{{ e.model || '未设置模型' }}</code>
+            </div>
+            <div class="card-stats">
               <span>技能 {{ (e.skills || []).length }}</span>
               <span>工具 {{ (e.tools || []).length }}</span>
               <span>知识库 {{ (e.kbs || []).length }}</span>
               <span>SOP {{ (e.sops || []).length }}</span>
               <span>连接器 {{ (e.connectors || []).length }}</span>
             </div>
-            <div class="custom-card-actions">
-              <div class="card-enter">配置详情 →</div>
-              <div>
-                <n-button size="tiny" quaternary type="primary" @click.stop="goQuickPrompts(e.id)">快捷问法</n-button>
-                <n-button size="tiny" quaternary :type="e.mcp_published ? 'success' : 'primary'"
+            <div class="card-acts">
+              <span class="card-enter">配置详情 →</span>
+              <span class="card-btns">
+                <n-button size="tiny" quaternary @click.stop="goQuickPrompts(e.id)">快捷问法</n-button>
+                <n-button size="tiny" :type="e.mcp_published ? 'success' : 'primary'"
                   @click.stop="router.push({ name: 'employee-publication', params: { id: e.id } })">
                   {{ e.mcp_published ? '已发布 · 管理' : '发布与集成' }}
                 </n-button>
-              </div>
+              </span>
             </div>
-          </div>
+          </article>
         </div>
       </section>
 
@@ -215,42 +217,111 @@ onMounted(reload)
 </script>
 
 <style scoped>
-.emp-list-page { height: 100%; overflow-y: auto; padding: 24px 28px; }
-.page-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
-.page-title { font-size: 18px; font-weight: 600; color: #0f172a; }
-.page-sub { font-size: 12px; color: #94a3b8; margin-top: 4px; }
-.page-empty { color: #94a3b8; font-size: 13px; padding: 60px 0; text-align: center; }
+.emp-list-page { height: 100%; overflow-y: auto; padding: 24px 28px 48px; font-family: var(--font-sans); }
 
+/* ---------- 页头 ---------- */
+.page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 18px; }
+.page-head-text { min-width: 0; }
+.page-title { font-size: 20px; font-weight: 700; color: #0f172a; letter-spacing: -0.01em; }
+.page-sub { margin-top: 6px; max-width: 720px; font-size: 13px; color: #64748b; line-height: 1.6; }
+.page-head-actions { display: flex; gap: 8px; flex-shrink: 0; }
+
+/* ---------- 空态 ---------- */
+.page-empty {
+  padding: 36px 0;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 13px;
+  background: #fff;
+  border: 1px dashed #e2e8f0;
+  border-radius: 14px;
+}
+
+/* ---------- 分区 ---------- */
 .emp-section { margin-bottom: 28px; }
-.section-head { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid #e2e8f0; }
-.section-title { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: #0f172a; }
-.section-bar { width: 4px; height: 16px; border-radius: 2px; }
-.custom-bar { background: #7c3aed; }
-.composed-bar { background: #2563eb; }
-.section-count { font-size: 12px; font-weight: 500; color: #64748b; background: #f1f5f9; border-radius: 10px; padding: 1px 8px; }
-.section-desc { font-size: 12px; color: #94a3b8; }
+.section-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.section-head h2 { font-size: 15px; font-weight: 600; color: #0f172a; }
+.section-count {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 600;
+}
+.section-hint { margin: -4px 0 14px; color: #94a3b8; font-size: 12px; line-height: 1.6; }
 
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
-.emp-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; cursor: pointer; transition: all 0.15s; }
-.emp-card:hover { box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08); }
-.composed-card:hover { border-color: #3b82f6; box-shadow: 0 2px 8px rgba(59, 130, 246, 0.12); }
-.custom-card:hover { border-color: #7c3aed; box-shadow: 0 2px 8px rgba(124, 58, 237, 0.12); }
+/* ---------- 员工卡片 ---------- */
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.emp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(15,23,42,0.04);
+  cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+.emp-card:hover { transform: translateY(-2px); border-color: #cbd5e1; box-shadow: 0 12px 28px -10px rgba(15,23,42,0.16); }
 .card-top { display: flex; align-items: center; gap: 10px; }
-.avatar { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 600; flex-shrink: 0; }
-.composed-avatar { background: #eff6ff; color: #2563eb; }
-.custom-avatar { background: #f5f3ff; color: #7c3aed; }
+.emp-mark {
+  width: 36px; height: 36px;
+  border-radius: 10px;
+  display: grid; place-items: center;
+  font-size: 15px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.custom-mark { background: #f5f3ff; color: #7c3aed; }
+.composed-mark { background: #eff6ff; color: #2563eb; }
 .card-title { flex: 1; min-width: 0; }
-.name { font-size: 15px; font-weight: 600; color: #0f172a; }
-.role { font-size: 12px; color: #64748b; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kind-tag { font-size: 11px; border-radius: 10px; padding: 2px 8px; flex-shrink: 0; font-weight: 500; }
-.composed-tag { color: #2563eb; background: #eff6ff; }
-.custom-tag { color: #7c3aed; background: #f5f3ff; }
-.model { font-size: 12px; color: #64748b; margin-top: 10px; font-family: ui-monospace, monospace; }
-.stats { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 10px; font-size: 12px; color: #94a3b8; }
-.card-enter { font-size: 12px; color: #3b82f6; margin-top: 12px; opacity: 0; transition: opacity 0.15s; }
+.card-name { font-size: 14px; font-weight: 600; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-id {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #94a3b8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-desc {
+  flex: 1;
+  font-size: 13px;
+  color: #64748b;
+  line-height: 1.6;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.card-meta { display: flex; align-items: center; gap: 6px 16px; min-width: 0; }
+.card-model {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: #64748b;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-stats { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: #64748b; }
+.card-acts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid #f1f5f9;
+}
+.card-btns { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.card-enter { font-size: 12px; color: #2563eb; opacity: 0; transition: opacity 0.15s; }
 .custom-card .card-enter { color: #7c3aed; }
-.custom-card-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.custom-card-actions :deep(.n-button) { margin-top: 7px; }
 .emp-card:hover .card-enter { opacity: 1; }
+
 .modal-footer { display: flex; justify-content: flex-end; gap: 10px; }
 </style>

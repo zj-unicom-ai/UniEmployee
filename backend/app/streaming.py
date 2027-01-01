@@ -185,7 +185,11 @@ def reconstruct(messages: list) -> list[dict]:
                     turns.append(cur_ai)
                 cur_ai["tool_calls"].extend(tcs)
                 pending.extend(tcs)
-            if txt.strip():
+                if txt.strip():
+                    # 调工具前的开场白是过程叙述，进 trace 而非回答正文，
+                    # 避免与最终回答开头重复；保留 pending 以便工具结果回填
+                    cur_ai["think"] = (cur_ai.get("think", "") + "\n" + txt).strip()
+            elif txt.strip():
                 if cur_ai is not None and not cur_ai["content"]:
                     cur_ai["content"] = txt
                 else:
@@ -197,7 +201,7 @@ def reconstruct(messages: list) -> list[dict]:
                     if payload is None and desk_tool is not None:
                         from app.connectors.zhiying_reader import list_payload
                         payload = list_payload(desk_tool, question)
-                    if payload and payload.get("kind") == "zhiying_ticket_list":
+                    if isinstance(payload, dict) and payload.get("kind") == "zhiying_ticket_list":
                         cur_ai["desk_result"] = payload
                 pending = []
         elif tname == "ToolMessage":

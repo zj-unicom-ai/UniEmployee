@@ -155,6 +155,15 @@ export function useChatStream({ stageStates, stageDetail, messages, scrollToBott
       if (!msg.trace) msg.trace = []
       const args = ev.args && Object.keys(ev.args).length ? JSON.stringify(ev.args) : ''
       if (ev.status === 'start') {
+        // 调工具前流出的文本是过程性开场白（与 tool_calls 同一条模型消息），
+        // 移入思考/工具面板，避免拼进正式回答开头造成"重复开场"
+        if (msg._md && msg._md.trim()) {
+          msg.trace.push({ type: 'think', content: msg._md, _preamble: true, _closed: true })
+          msg._md = ''
+          msg.html = ''
+          msg.content = ''
+          msg.reportHtml = ''
+        }
         msg.trace.push({ type: 'tool', id: ev.id || '', name: ev.name, args, status: 'start' })
       } else {
         const st = ev.status === 'error' ? 'error' : 'done'

@@ -4,12 +4,12 @@
      数据与写入接口完全复用既有的 /admin/connectors/*，未改动任何后端契约。 -->
 <template>
   <div class="connector-admin-page">
-    <header class="page-heading">
-      <div>
-        <h2>连接器管理</h2>
-        <p>把外部 MCP 服务接入组织，再分配给指定成员。成员在「连接器」页用自己的账号完成授权。</p>
+    <header class="page-head">
+      <div class="page-head-text">
+        <h1 class="page-title">连接器管理</h1>
+        <p class="page-sub">把外部 MCP 服务接入组织，再分配给指定成员。成员在「连接器」页用自己的账号完成授权。</p>
       </div>
-      <div class="heading-actions">
+      <div class="page-head-actions">
         <n-input v-model:value="filter" clearable size="small" placeholder="按名称筛选" style="width:190px" />
         <n-button secondary :loading="loading" @click="load">刷新</n-button>
         <n-button type="primary" @click="openRemoteMcpModal">+ 添加远程 MCP</n-button>
@@ -17,28 +17,36 @@
     </header>
 
     <n-spin :show="loading">
-      <div v-if="filteredConnectors.length" class="connector-list">
-        <article v-for="item in filteredConnectors" :key="item.id" class="connector-row">
-          <div class="connector-mark">{{ markText(item) }}</div>
-          <div class="connector-summary">
-            <div class="connector-title-line">
-              <strong>{{ item.name }}</strong>
+      <section class="page-section">
+        <div class="section-head">
+          <h2>已接入的连接器</h2>
+          <span class="section-count">{{ filteredConnectors.length }}</span>
+        </div>
+        <div v-if="filteredConnectors.length" class="row-list">
+          <article v-for="item in filteredConnectors" :key="item.id" class="row-item">
+            <span class="row-mark">{{ markText(item) }}</span>
+            <div class="row-main">
+              <div class="row-title-line">
+                <strong>{{ item.name }}</strong>
+              </div>
+              <div class="row-meta">
+                <code class="row-id">{{ item.id }}</code>
+                <span v-if="item.description">{{ item.description }}</span>
+              </div>
             </div>
-            <p class="connector-url">{{ item.id }}</p>
-            <p v-if="item.description" class="connector-desc">{{ item.description }}</p>
-          </div>
-          <div class="connector-actions">
-            <n-button size="small" secondary @click="openConnectorAssignments(item)">分配成员</n-button>
-            <n-button size="small" secondary @click="openEditModal(item)">编辑</n-button>
-            <n-button size="small" quaternary type="error" @click="removeConnector(item)">删除</n-button>
-          </div>
-        </article>
-      </div>
-      <n-empty v-else-if="!loading" description="还没有连接器">
-        <template #extra>
-          <n-button type="primary" size="small" @click="openRemoteMcpModal">添加一个</n-button>
-        </template>
-      </n-empty>
+            <div class="row-actions">
+              <n-button size="tiny" secondary @click="openConnectorAssignments(item)">分配成员</n-button>
+              <n-button size="tiny" secondary @click="openEditModal(item)">编辑</n-button>
+              <n-button size="tiny" quaternary type="error" @click="removeConnector(item)">删除</n-button>
+            </div>
+          </article>
+        </div>
+        <n-empty v-else-if="!loading" description="还没有连接器" class="empty-box">
+          <template #extra>
+            <n-button type="primary" size="small" @click="openRemoteMcpModal">添加一个</n-button>
+          </template>
+        </n-empty>
+      </section>
     </n-spin>
 
     <!-- 添加远程 MCP -->
@@ -315,28 +323,57 @@ onMounted(load)
 </script>
 
 <style scoped>
-.connector-admin-page { max-width: 1120px; margin: 0 auto; padding: 12px 8px 40px; color: #102238; }
-.page-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 24px; flex-wrap: wrap; }
-.page-heading h2 { margin: 0; color: #102238; font-size: 24px; font-weight: 680; letter-spacing: -.025em; }
-.page-heading p { max-width: 640px; margin: 8px 0 0; color: #6f7e91; font-size: 14px; line-height: 1.65; }
-.heading-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap; }
-.connector-list { border-top: 1px solid #e7ebf0; }
-.connector-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 16px; min-height: 84px; padding: 14px 4px; border-bottom: 1px solid #e7ebf0; }
-.connector-mark { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid #e1e7ee; border-radius: 12px; background: #fff; color: #20364d; font-size: 19px; font-weight: 700; }
-.connector-summary { min-width: 0; }
-.connector-title-line { display: flex; align-items: center; gap: 9px; }
-.connector-title-line strong { overflow: hidden; color: #102238; font-size: 15px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
-.connector-url { overflow: hidden; margin: 4px 0 0; color: #68798c; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.connector-desc { margin: 4px 0 0; color: #8795a5; font-size: 12px; line-height: 1.5; }
-.connector-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.connector-admin-page { height: 100%; overflow-y: auto; padding: 24px 28px 48px; color: #0f172a; font-family: var(--font-sans); }
+
+/* ---------- 页头 ---------- */
+.page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 18px; flex-wrap: wrap; }
+.page-head-text { min-width: 0; }
+.page-title { margin: 0; font-size: 20px; font-weight: 700; color: #0f172a; letter-spacing: -0.01em; }
+.page-sub { margin: 6px 0 0; max-width: 720px; font-size: 13px; color: #64748b; line-height: 1.6; }
+.page-head-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap; }
+
+/* ---------- 分区 ---------- */
+.page-section { margin-bottom: 28px; }
+.section-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.section-head h2 { margin: 0; font-size: 15px; font-weight: 600; color: #0f172a; }
+.section-count { padding: 1px 8px; border-radius: 999px; background: #f1f5f9; color: #64748b; font-size: 11px; font-weight: 600; }
+
+/* ---------- 行式列表 ---------- */
+.row-list { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); }
+.row-item { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-bottom: 1px solid #f1f5f9; transition: background 0.15s ease; }
+.row-item:last-child { border-bottom: 0; }
+.row-item:hover { background: #f8fafc; }
+.row-mark {
+  width: 40px; height: 40px;
+  border-radius: 11px;
+  display: grid; place-items: center;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #3b82f6, #06b6d4);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+}
+.row-main { flex: 1; min-width: 0; }
+.row-title-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.row-title-line strong { min-width: 0; overflow: hidden; color: #0f172a; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.row-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; color: #64748b; font-size: 12px; }
+.row-id { font-family: var(--font-mono); font-size: 11px; color: #94a3b8; flex-shrink: 0; }
+.row-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+/* ---------- 空态 ---------- */
+.empty-box { padding: 36px 0; background: #fff; border: 1px dashed #e2e8f0; border-radius: 14px; }
+
+/* ---------- 弹窗内列表 ---------- */
 .assign-hint { margin: 0 0 14px; color: #64748b; font-size: 13px; line-height: 1.65; }
-.connector-assignment-list { max-height: 420px; overflow: auto; border-top: 1px solid #e8edf3; }
-.connector-assignment-item { padding: 11px 4px; border-bottom: 1px solid #e8edf3; }
-.assign-name { display: inline-block; min-width: 150px; color: #172033; font-weight: 600; }
+.connector-assignment-list { max-height: 420px; overflow: auto; border-top: 1px solid #f1f5f9; }
+.connector-assignment-item { padding: 11px 4px; border-bottom: 1px solid #f1f5f9; }
+.assign-name { display: inline-block; min-width: 150px; color: #0f172a; font-weight: 600; }
 .assign-id { color: #94a3b8; font-size: 12px; }
+
 @media (max-width: 720px) {
-  .connector-admin-page { padding: 4px 0 24px; }
-  .connector-row { grid-template-columns: 1fr; gap: 10px; }
-  .connector-actions { justify-content: flex-start; }
+  .connector-admin-page { padding: 16px 14px 32px; }
+  .page-head { flex-direction: column; }
+  .row-item { flex-wrap: wrap; }
+  .row-actions { justify-content: flex-start; }
 }
 </style>

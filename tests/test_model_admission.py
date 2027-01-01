@@ -85,7 +85,10 @@ def test_openai_compatible_model_gets_provider_request_timeout(monkeypatch):
 
 
 def test_custom_model_name_with_openai_prefix_builds_chat_openai(monkeypatch):
-    """自定义模型名 langchain 推断不出供应方，openai: 前缀须显式指定 provider。"""
+    """自定义模型名 langchain 推断不出供应方，须回退 openai provider。
+
+    聊天页模型下拉传裸 base_model（无前缀），员工配置带 openai: 前缀，两条路径都要通。
+    """
     from app import compiler
     from app.catalog import ai_models
 
@@ -93,6 +96,7 @@ def test_custom_model_name_with_openai_prefix_builds_chat_openai(monkeypatch):
         "base_model": "codex/gpt-6-luna", "api_key": "local",
         "api_domain": "http://127.0.0.1:3425/v1",
     })
-    model = compiler._init_model("openai:codex/gpt-6-luna")
-    assert type(model).__name__ == "ChatOpenAI"
-    assert model.openai_api_base == "http://127.0.0.1:3425/v1"
+    for name in ("codex/gpt-6-luna", "openai:codex/gpt-6-luna"):
+        model = compiler._init_model(name)
+        assert type(model).__name__ == "ChatOpenAI"
+        assert model.openai_api_base == "http://127.0.0.1:3425/v1"

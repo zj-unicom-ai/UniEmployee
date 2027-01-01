@@ -9,7 +9,7 @@
 
 UniEmployee is a platform for **building, running, and publishing digital employees**. Teams configure each employee’s model, responsibilities, knowledge, skills, procedures, and business connectors in the web console. Members can work with employees in web chat, through connected messaging channels, or from MCP clients such as Codex.
 
-**[Version 1.2.0](CHANGELOG.md)** adds personal access tokens for remote MCP servers, self-service Zhiying account binding, and optional on-demand employee loading.
+**[Version 1.3.0](CHANGELOG.md)** adds business-analysis MCP access for the data analyst employee, a dedicated approvals page for external employee calls, and a unified console visual style.
 
 ## Query your tickets from an MCP client
 
@@ -246,7 +246,7 @@ Quick local start: `docker compose up -d db` (7 databases are created automatica
 | `JWT_EXPIRE_HOURS` | `24` | Token lifetime (hours) |
 | `LOG_LEVEL` / `LOG_FILE` | `INFO` / empty | Log level / file path |
 | `DB_BACKEND` / `POSTGRES_*` | `postgres` | Database backend and connection params (host/port/user/password/db prefix) |
-| `APP_VERSION` | `1.2.0` | Printed at /health and in logs; can be overridden |
+| `APP_VERSION` | `1.3.0` | Printed at /health and in logs; can be overridden |
 | `PRODUCT_WIKI_DIR` | `product-wiki/` | Markdown product-KB directory for the sales skill |
 | `WEKNORA_MCP_URL` / `WEKNORA_MCP_TOKEN` / `WEKNORA_KB_IDS` | — | WeKnora integration (optional) |
 | `SANDBOX_ENABLED` / `SANDBOX_DOMAIN` / `SANDBOX_IMAGE` | off / `localhost:8090` / `uniemployee/sandbox:py312-data` | OpenSandbox switch, service address, and image |

@@ -4,19 +4,32 @@
      这里管理“谁可以来消费 UniEmployee”。 -->
 <template>
   <div class="gateway-page">
-    <header class="page-heading">
-      <div>
-        <h2>MCP 网关</h2>
-        <p>
+    <header class="gw-head">
+      <div class="gw-head-text">
+        <h1 class="gw-title">MCP 网关</h1>
+        <p class="gw-sub">
           让 Claude Code、Cursor 或自研桌面客户端等第三方 MCP 工具，
           调用已开放的数字员工和连接器。令牌仅你本人可见一次，撤销立即生效。
         </p>
       </div>
-      <div class="heading-actions">
+      <div class="gw-head-actions">
         <n-button secondary :loading="loading" @click="load">刷新</n-button>
         <n-button type="primary" @click="openIssue()">新建接入令牌</n-button>
       </div>
     </header>
+
+    <!-- 概览 -->
+    <nav class="gw-tiles">
+      <div v-for="t in summaryTiles" :key="t.key" class="gw-tile">
+        <span class="tile-icon" :style="{ color: t.color, background: t.soft }">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" v-html="t.icon"></svg>
+        </span>
+        <span class="tile-body">
+          <span class="tile-count">{{ t.count }}</span>
+          <span class="tile-label">{{ t.label }}</span>
+        </span>
+      </div>
+    </nav>
 
     <section class="endpoint-card">
       <div class="endpoint-row">
@@ -31,72 +44,99 @@
     </section>
 
     <n-spin :show="loading">
-      <section v-if="pending.length" class="approval-list">
-        <h3>数字员工待审批 · {{ pending.length }}</h3>
-        <article v-for="item in pending" :key="item.approval_id" class="token-row">
-          <div class="token-summary">
-            <strong>{{ item.employee_id }} 请求执行 {{ item.tool }}</strong>
-            <div class="token-meta">
-              <span>{{ item.approval_id }}</span>
-              <span>{{ formatDate(item.expires_at) }} 前有效</span>
+      <!-- 待审批 -->
+      <section v-if="pending.length" class="gw-section">
+        <div class="section-head">
+          <h2>数字员工待审批</h2>
+          <span class="section-count warn">{{ pending.length }}</span>
+        </div>
+        <div class="row-list pending">
+          <article v-for="item in pending" :key="item.approval_id" class="row-item">
+            <div class="row-main">
+              <div class="row-title-line">
+                <strong>{{ item.employee_id }} 请求执行 {{ item.tool }}</strong>
+              </div>
+              <div class="row-meta">
+                <span>{{ item.approval_id }}</span>
+                <span>{{ formatDate(item.expires_at) }} 前有效</span>
+              </div>
+              <pre class="args-preview">{{ JSON.stringify(item.args, null, 2) }}</pre>
             </div>
-            <pre>{{ JSON.stringify(item.args, null, 2) }}</pre>
-          </div>
-          <div class="heading-actions">
-            <n-button :disabled="!!deciding" @click="decide(item, 'reject')">拒绝</n-button>
-            <n-button type="primary" :disabled="!!deciding" @click="decide(item, 'approve')">批准</n-button>
-          </div>
-        </article>
+            <div class="row-actions">
+              <n-button :disabled="!!deciding" @click="decide(item, 'reject')">拒绝</n-button>
+              <n-button type="primary" :disabled="!!deciding" @click="decide(item, 'approve')">批准</n-button>
+            </div>
+          </article>
+        </div>
       </section>
-      <section class="employee-list">
-        <h3>可接入的数字员工</h3>
-        <p class="endpoint-hint">UniEmployee 桌面端登录同一平台后，可直接在对话里指定员工，无需另填令牌。第三方 Agent 需先签发调用令牌并配置 MCP。</p>
-        <p v-if="!loading && !employees.length" class="endpoint-hint">暂无可接入的员工，请联系管理员检查发布范围和员工分配。</p>
-        <article v-for="employee in employees" :key="employee.id" class="token-row">
-          <div class="token-summary">
-            <strong>{{ employee.name }}</strong> <code>{{ employee.id }}</code>
-            <div class="description">{{ employee.description }}</div>
-          </div>
-          <div class="heading-actions">
-            <n-button size="small" @click="copyExample(employee.id)">复制调用示例</n-button>
-            <n-button v-if="employee.skill_enabled" size="small" @click="download(employee.id)">下载 Skill</n-button>
-            <n-button size="small" secondary type="primary" @click="openIssue(employee.id)">签发令牌</n-button>
-          </div>
-        </article>
+
+      <!-- 可接入员工 -->
+      <section class="gw-section">
+        <div class="section-head">
+          <h2>可接入的数字员工</h2>
+          <span class="section-count">{{ employees.length }}</span>
+        </div>
+        <p class="section-hint">UniEmployee 桌面端登录同一平台后，可直接在对话里指定员工，无需另填令牌。第三方 Agent 需先签发调用令牌并配置 MCP。</p>
+        <div v-if="employees.length" class="card-grid">
+          <article v-for="employee in employees" :key="employee.id" class="emp-card">
+            <div class="card-top">
+              <span class="emp-mark">{{ employee.name.slice(0,1) }}</span>
+              <div class="card-title">
+                <div class="card-name">{{ employee.name }}</div>
+                <code class="card-id">{{ employee.id }}</code>
+              </div>
+            </div>
+            <p class="card-desc">{{ employee.description || '暂无描述' }}</p>
+            <div class="card-acts">
+              <n-button size="tiny" quaternary @click="copyExample(employee.id)">复制调用示例</n-button>
+              <n-button v-if="employee.skill_enabled" size="tiny" quaternary @click="download(employee.id)">下载 Skill</n-button>
+              <n-button size="tiny" type="primary" @click="openIssue(employee.id)">签发令牌</n-button>
+            </div>
+          </article>
+        </div>
+        <div v-else-if="!loading" class="empty-plain">暂无可接入的员工，请联系管理员检查发布范围和员工分配。</div>
       </section>
-      <h3>接入令牌</h3>
-      <div v-if="items.length" class="token-list">
-        <article v-for="item in items" :key="item.id" class="token-row">
-          <div class="token-summary">
-            <div class="token-title-line">
-              <strong>{{ item.client_name || '未命名接入' }}</strong>
-              <n-tag v-if="item.revoked_at" size="small" :bordered="false" type="error" round>已撤销</n-tag>
-              <n-tag v-else-if="isExpired(item.expires_at)" size="small" :bordered="false" type="warning" round>已过期</n-tag>
-              <n-tag v-else size="small" :bordered="false" type="success" round>生效中</n-tag>
+
+      <!-- 接入令牌 -->
+      <section class="gw-section">
+        <div class="section-head">
+          <h2>接入令牌</h2>
+          <span class="section-count">{{ items.length }}</span>
+        </div>
+        <div v-if="items.length" class="row-list">
+          <article v-for="item in items" :key="item.id" class="row-item">
+            <span class="token-mark">{{ (item.client_name || '未').slice(0,1).toUpperCase() }}</span>
+            <div class="row-main">
+              <div class="row-title-line">
+                <strong>{{ item.client_name || '未命名接入' }}</strong>
+                <n-tag v-if="item.revoked_at" size="small" :bordered="false" type="error" round>已撤销</n-tag>
+                <n-tag v-else-if="isExpired(item.expires_at)" size="small" :bordered="false" type="warning" round>已过期</n-tag>
+                <n-tag v-else size="small" :bordered="false" type="success" round>生效中</n-tag>
+              </div>
+              <div class="row-meta">
+                <span>权限：{{ item.scopes }}</span>
+                <span v-if="item.employee_ids?.length">授权员工：{{ item.employee_ids.map(employeeLabel).join('、') }}</span>
+                <span>签发于 {{ formatDate(item.created_at) }}</span>
+                <span>到期 {{ formatDate(item.expires_at) }}</span>
+                <span v-if="item.last_used_at">最近使用 {{ formatDate(item.last_used_at) }}</span>
+                <span v-else>尚未使用</span>
+              </div>
             </div>
-            <div class="token-meta">
-              <span>权限：{{ item.scopes }}</span>
-              <span v-if="item.employee_ids?.length">授权员工：{{ item.employee_ids.map(employeeLabel).join('、') }}</span>
-              <span>签发于 {{ formatDate(item.created_at) }}</span>
-              <span>到期 {{ formatDate(item.expires_at) }}</span>
-              <span v-if="item.last_used_at">最近使用 {{ formatDate(item.last_used_at) }}</span>
-              <span v-else>尚未使用</span>
-            </div>
-          </div>
-          <n-button
-            quaternary
-            type="error"
-            :disabled="!!item.revoked_at"
-            :loading="busyId === item.id"
-            @click="revoke(item)"
-          >撤销</n-button>
-        </article>
-      </div>
-      <n-empty v-else-if="!loading" description="还没有签发过接入令牌">
-        <template #extra>
-          <n-button type="primary" size="small" @click="openIssue()">新建一个</n-button>
-        </template>
-      </n-empty>
+            <n-button
+              quaternary
+              type="error"
+              :disabled="!!item.revoked_at"
+              :loading="busyId === item.id"
+              @click="revoke(item)"
+            >撤销</n-button>
+          </article>
+        </div>
+        <n-empty v-else-if="!loading" description="还没有签发过接入令牌" class="empty-box">
+          <template #extra>
+            <n-button type="primary" size="small" @click="openIssue()">新建一个</n-button>
+          </template>
+        </n-empty>
+      </section>
     </n-spin>
 
     <n-modal v-model:show="issueOpen" preset="card" title="新建接入令牌" class="issue-modal" style="width: min(520px, 94vw)">
@@ -173,6 +213,19 @@ const employeeOptions = computed(() => employees.value.map(e => ({
 })))
 const issueDraft = ref({ client_name: '', scopes: [], employee_ids: [] })
 const needsEmployees = computed(() => issueDraft.value.scopes.some(s => s.startsWith('employee:')))
+
+const ICON_PATHS = {
+  employees: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  tokens: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="M21 2l-9.6 9.6"/><path d="M15.5 7.5l3 3L22 7l-3-3"/>',
+  pending: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>',
+}
+
+const activeTokenCount = computed(() => items.value.filter(item => !item.revoked_at && !isExpired(item.expires_at)).length)
+const summaryTiles = computed(() => [
+  { key: 'employees', label: '可接入员工', count: employees.value.length, color: '#2563eb', soft: '#eff6ff', icon: ICON_PATHS.employees },
+  { key: 'tokens', label: '生效中令牌', count: activeTokenCount.value, color: '#7c3aed', soft: '#f5f3ff', icon: ICON_PATHS.tokens },
+  { key: 'pending', label: '待审批', count: pending.value.length, color: '#d97706', soft: '#fffbeb', icon: ICON_PATHS.pending },
+])
 
 function employeeLabel(id) {
   return employees.value.find(e => e.id === id)?.name || `${id}（当前不可用）`
@@ -303,40 +356,169 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.gateway-page { height:100%; overflow-y:auto; max-width: 1120px; margin: 0 auto; padding: 12px 8px 40px; color: #102238; }
-.page-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 24px; }
-.page-heading h2 { margin: 0; color: #102238; font-size: 24px; font-weight: 680; letter-spacing: -.025em; }
-.page-heading p { max-width: 680px; margin: 8px 0 0; color: #6f7e91; font-size: 14px; line-height: 1.65; }
-.heading-actions { display: flex; gap: 8px; flex-shrink: 0; }
-.endpoint-card { padding: 16px; margin-bottom: 24px; border: 1px solid #e1e7ee; border-radius: 10px; background: #fafbfd; }
+.gateway-page { height: 100%; overflow-y: auto; padding: 24px 28px 48px; }
+
+/* ---------- 页头 ---------- */
+.gw-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 18px; }
+.gw-head-text { min-width: 0; }
+.gw-title { font-size: 20px; font-weight: 700; color: #0f172a; letter-spacing: -0.01em; }
+.gw-sub { margin-top: 6px; max-width: 720px; font-size: 13px; color: #64748b; line-height: 1.6; }
+.gw-head-actions { display: flex; gap: 8px; flex-shrink: 0; }
+
+/* ---------- 概览 ---------- */
+.gw-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.gw-tile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(15,23,42,0.04);
+}
+.tile-icon { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; flex-shrink: 0; }
+.tile-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tile-count { font-size: 20px; font-weight: 700; color: #0f172a; line-height: 1.15; }
+.tile-label { font-size: 12px; color: #64748b; }
+
+/* ---------- 网关地址 ---------- */
+.endpoint-card {
+  padding: 16px;
+  margin-bottom: 24px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(15,23,42,0.04);
+}
 .endpoint-row { display: flex; align-items: center; gap: 10px; }
-.endpoint-label { flex-shrink: 0; color: #52657a; font-size: 13px; font-weight: 600; }
-.endpoint-value { overflow: hidden; padding: 4px 8px; border-radius: 6px; background: #fff; color: #21374d; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-.endpoint-hint { margin: 10px 0 0; color: #8491a0; font-size: 12px; line-height: 1.6; }
-.gateway-page h3 { margin: 0 0 12px; font-size: 16px; }
-.approval-list { margin-bottom: 24px; }
-.approval-list .token-row { align-items: flex-start; flex-wrap: wrap; }
-.approval-list pre { max-height: 220px; overflow: auto; margin: 10px 0 0; padding: 12px; background: #f5f7fa; white-space: pre-wrap; overflow-wrap: anywhere; }
-.employee-list { margin-bottom: 28px; }
-.employee-list code { margin-left: 6px; color: #64748b; font-size: 12px; }
-.description { color: #52657a; margin-top: 4px; overflow-wrap: anywhere; }
-.employee-list .token-row { flex-wrap: wrap; }
-.employee-list .token-summary { flex: 1 1 240px; }
-.token-list { border-top: 1px solid #e7ebf0; }
-.token-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 76px; padding: 14px 4px; border-bottom: 1px solid #e7ebf0; }
-.token-summary { min-width: 0; }
-.token-title-line { display: flex; align-items: center; gap: 9px; }
-.token-title-line strong { color: #102238; font-size: 15px; font-weight: 650; }
-.token-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; color: #8795a5; font-size: 12px; }
+.endpoint-label { flex-shrink: 0; color: #475569; font-size: 13px; font-weight: 600; }
+.endpoint-value {
+  min-width: 0;
+  overflow: hidden;
+  padding: 5px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #0f172a;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.endpoint-hint { margin: 10px 0 0; color: #94a3b8; font-size: 12px; line-height: 1.6; }
+
+/* ---------- 分区 ---------- */
+.gw-section { margin-bottom: 28px; }
+.section-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.section-head h2 { font-size: 15px; font-weight: 600; color: #0f172a; }
+.section-count { padding: 1px 8px; border-radius: 999px; background: #f1f5f9; color: #64748b; font-size: 11px; font-weight: 600; }
+.section-count.warn { background: #fffbeb; color: #b45309; }
+.section-hint { margin: -4px 0 14px; color: #94a3b8; font-size: 12px; line-height: 1.6; }
+
+/* ---------- 员工卡片 ---------- */
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.emp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(15,23,42,0.04);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+.emp-card:hover { transform: translateY(-2px); border-color: #cbd5e1; box-shadow: 0 12px 28px -10px rgba(15,23,42,0.16); }
+.card-top { display: flex; align-items: center; gap: 10px; }
+.emp-mark {
+  width: 36px; height: 36px;
+  border-radius: 10px;
+  display: grid; place-items: center;
+  background: linear-gradient(135deg, #3b82f6, #06b6d4);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.card-title { flex: 1; min-width: 0; }
+.card-name { font-size: 14px; font-weight: 600; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-id {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #94a3b8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-desc {
+  flex: 1;
+  font-size: 13px;
+  color: #64748b;
+  line-height: 1.6;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.card-acts { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 10px; border-top: 1px solid #f1f5f9; }
+
+/* ---------- 行式列表（待审批 / 令牌） ---------- */
+.row-list { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden; box-shadow: 0 1px 2px rgba(15,23,42,0.04); }
+.row-list.pending { border-color: #fde68a; }
+.row-item { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-bottom: 1px solid #f1f5f9; transition: background 0.15s ease; }
+.row-item:last-child { border-bottom: 0; }
+.row-item:hover { background: #f8fafc; }
+.row-list.pending .row-item { align-items: flex-start; }
+.row-main { flex: 1; min-width: 0; }
+.row-title-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.row-title-line strong { color: #0f172a; font-size: 14px; font-weight: 600; }
+.row-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; color: #64748b; font-size: 12px; }
+.row-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.token-mark {
+  width: 40px; height: 40px;
+  border-radius: 11px;
+  display: grid; place-items: center;
+  background: linear-gradient(135deg, #8b5cf6, #6366f1);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.args-preview {
+  max-height: 220px;
+  overflow: auto;
+  margin: 10px 0 0;
+  padding: 12px;
+  background: #f8fafc;
+  border: 1px solid #f1f5f9;
+  border-radius: 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  color: #475569;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 空态 ---------- */
+.empty-box { padding: 36px 0; background: #fff; border: 1px dashed #e2e8f0; border-radius: 14px; }
+.empty-plain { padding: 28px; text-align: center; color: #94a3b8; font-size: 13px; background: #fff; border: 1px dashed #e2e8f0; border-radius: 14px; }
+
+/* ---------- 弹窗 ---------- */
 .issue-form { display: flex; flex-direction: column; gap: 16px; }
-.issue-footer { display: flex; flex-wrap:wrap; justify-content: flex-end; gap: 8px; }
+.issue-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .reveal-alert { margin-bottom: 14px; }
 .reveal-token-row { display: flex; align-items: center; gap: 10px; }
-.reveal-token { overflow-wrap: anywhere; flex: 1; padding: 10px; border-radius: 7px; background: #f5f7fa; color: #21374d; font-size: 13px; }
+.reveal-token { overflow-wrap: anywhere; flex: 1; padding: 10px; border-radius: 8px; background: #f8fafc; border: 1px solid #e2e8f0; color: #0f172a; font-size: 13px; }
+
 @media (max-width: 720px) {
-  .gateway-page { padding: 4px 0 24px; }
-  .page-heading { align-items: flex-start; flex-direction: column; }
+  .gateway-page { padding: 16px 14px 32px; }
+  .gw-head { flex-direction: column; }
   .endpoint-row { flex-wrap: wrap; }
   .endpoint-value { max-width: 100%; }
+  .row-item { flex-wrap: wrap; }
 }
 </style>

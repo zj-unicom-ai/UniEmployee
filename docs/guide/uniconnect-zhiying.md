@@ -48,7 +48,7 @@ PYTHONPATH=backend uv run uvicorn app.connectors.zhiying_bridge:managed_app \
 
 ## 第三方调用已发布的员工
 
-在「员工管理 → 发布与集成」指定允许使用这名员工的用户。成员先在平台绑定自己的知应账号，再到「MCP 网关」为客户端单独签发仅含 `employee:invoke` 且只选该员工的令牌。无需给第三方直接分配连接器。对外部客户端只提供平台 MCP 地址和个人网关令牌，切勿分发知应密钥、管理会话或多人共用的管理员令牌。
+在「员工管理 → 发布与集成」指定允许使用这名员工的用户。成员先在平台绑定自己的知应账号。桌面端可使用本人登录会话，第三方客户端需通过本人登录态签发仅含 `employee:invoke` 且只选该员工的令牌。无需给第三方直接分配连接器。对外部客户端只提供平台 MCP 地址和个人网关令牌，切勿分发知应密钥、管理会话或多人共用的管理员令牌。
 
 客户端通过 Streamable HTTP 连接 `/mcp/agent`，使用 `Authorization: Bearer <个人网关令牌>`。先调用 `list_employees`，使用其返回的员工 ID 调用 `invoke_employee`。例如
 
