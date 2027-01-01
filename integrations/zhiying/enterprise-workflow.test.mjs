@@ -164,10 +164,17 @@ test("企业工单流程校验身份、幂等提交、本人验收和管理员�
     ).value;
     assert.equal(page.pages, 1);
     assert.equal(page.items[0].id, id);
-    tenants.add("other");
-    db.exec(`INSERT INTO enterprise_account_tenants VALUES(1,'default'),(2,'default'),(3,'other');
+    db.exec(`INSERT INTO enterprise_account_tenants VALUES(3,'other');
         INSERT INTO tickets(owner,request_key,title,description,department,status,updated,history,owner_id)
         VALUES('bob','other','其他租户','描述','财务部','待受理',1,'[]',3);`);
+    assert.equal(
+        (await call("system-tickets", "system", "b", 2, {})).value.summary.总计,
+        1,
+    );
+    tenants.add("other");
+    db.exec(
+        "INSERT INTO enterprise_account_tenants VALUES(1,'default'),(2,'default')",
+    );
     assert.equal(
         (await call("system-tickets", "system", "b", 2, {})).value.summary.总计,
         1,

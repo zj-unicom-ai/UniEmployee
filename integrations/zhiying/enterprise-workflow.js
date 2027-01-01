@@ -186,6 +186,11 @@ export function installTicketWorkflow(app, db, authorize, tenants) {
                 "EXISTS (SELECT 1 FROM enterprise_account_tenants e WHERE e.account_id=t.owner_id AND e.tenant=?)",
             );
             params.push(u.tenant);
+        } else {
+            clauses.push(
+                "NOT EXISTS (SELECT 1 FROM enterprise_account_tenants e WHERE e.account_id=t.owner_id AND e.tenant<>?)",
+            );
+            params.push(u.tenant);
         }
         const where = () =>
             clauses.length ? " WHERE " + clauses.join(" AND ") : "";
