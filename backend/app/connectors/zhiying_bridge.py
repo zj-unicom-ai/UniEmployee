@@ -16,7 +16,7 @@ from starlette.responses import JSONResponse
 from app.connectors.gateway_identity import HEADER, ISSUER, IdentityVerifier
 
 
-def create_app(base, secret, bindings, audiences, *, managed=False):
+def create_app(base, secret, bindings, audiences, *, managed=False, publish_rest=False):
     url = urlsplit(base)
     if (
         url.scheme != "https"
@@ -39,8 +39,8 @@ def create_app(base, secret, bindings, audiences, *, managed=False):
             raise PermissionError
         return principal, entry
 
-    async def query(request, route, tool=None, arguments=None):
-        principal, entry = resolve(request, route)
+    async def query(request, route, tool=None, arguments=None, *, audience_route=None):
+        principal, entry = resolve(request, audience_route or route)
         if entry.get("identity"):
             from app.connectors import enterprise
 
@@ -103,6 +103,17 @@ def create_app(base, secret, bindings, audiences, *, managed=False):
         # One JSON block preserves the difference between [] and missing content.
         return json.dumps(rows, ensure_ascii=False)
 
+    if managed and publish_rest:
+        # 共享网关只对该 MCP 上游传递签名身份，不开启全局 REST 身份转发。
+        @server.tool(name="rest", annotations=readonly)
+        async def rest(ctx: Context):
+            """通过知应 REST 接口查询本人工单。"""
+            request = ctx.request_context.request
+            rows = await query(request, "rest", audience_route="mcp")
+            if not isinstance(rows, list):
+                raise ValueError("知应未返回工单列表")
+            return json.dumps(rows, ensure_ascii=False)
+
     @server.tool(annotations=readonly)
     async def get_service_ticket(id: int, ctx: Context):
         """按数字编号查询本人工单详情。"""
@@ -123,6 +134,7 @@ def managed_app():
         uniconnect.lookup,
         {k: os.getenv("ZHIYING_" + k.upper() + "_AUD") for k in ("rest", "mcp")},
         managed=True,
+        publish_rest=os.getenv("ZHIYING_PUBLISH_REST_TOOL") == "1",
     )
 
 
