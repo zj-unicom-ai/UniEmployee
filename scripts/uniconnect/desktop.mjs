@@ -1,6 +1,11 @@
 // Run the desktop app's real connector handler with an ephemeral login from stdin.
 import { readFileSync } from "node:fs"
-import { createUniEmployeeConnectorMcpHandler } from "../../desktop-workspace/apps/server/src/uniemployee-connectors.ts"
+import { createRequire } from "node:module"
+const requireServer = createRequire(new URL("../../desktop-workspace/apps/server/package.json", import.meta.url))
+const { tsImport } = await import(requireServer.resolve("tsx/esm/api"))
+const { createUniEmployeeConnectorMcpHandler } = await tsImport(
+  "../../desktop-workspace/apps/server/src/uniemployee-connectors.ts", import.meta.url
+)
 
 const session = JSON.parse(readFileSync(0, "utf8"))
 const handler = createUniEmployeeConnectorMcpHandler(() => session)

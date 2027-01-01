@@ -59,7 +59,7 @@ def _server_config(
     if transport not in {"http", "streamable_http", "sse"}:
         raise oauth.OAuthError("远程 MCP 连接器必须使用 HTTP、Streamable HTTP 或 SSE。")
     url = str(config.get("url") or "").strip()
-    if not url.startswith("https://") and config.get("auth_type") != "uniconnect_zhiying":
+    if not url.startswith("https://") and config.get("auth_type") not in ("uniconnect_zhiying", "uniconnect_rest"):
         raise oauth.OAuthError("远程 MCP 地址必须使用 HTTPS。")
 
     policy = config.get("tool_policy") if isinstance(config.get("tool_policy"), dict) else {}

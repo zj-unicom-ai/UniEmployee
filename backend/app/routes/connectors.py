@@ -75,6 +75,8 @@ def _visible_oauth_connectors(context: AuthContext) -> dict[str, dict]:
                 continue
             connector_config = connector.get("config") or {}
             auth_methods = ["zhiying"] if connector_config.get("auth_type") == uniconnect.MODE else []
+            if connector_config.get("auth_type") == uniconnect.GENERIC:
+                auth_methods.append("managed")
             if oauth.is_oauth_config(connector_config):
                 auth_methods.append("oauth")
             if oauth.uses_personal_token(connector_config):
@@ -106,6 +108,8 @@ def _visible_oauth_connectors(context: AuthContext) -> dict[str, dict]:
             continue
         connector_config = connector.get("config") or {}
         auth_methods = ["zhiying"] if connector_config.get("auth_type") == uniconnect.MODE else []
+        if connector_config.get("auth_type") == uniconnect.GENERIC:
+            auth_methods.append("managed")
         if oauth.is_oauth_config(connector_config):
             auth_methods.append("oauth")
         if oauth.uses_personal_token(connector_config):
@@ -146,6 +150,12 @@ async def list_my_connectors(context: AuthContext = Depends(auth.get_auth_contex
                       "status": "available", "expires_at": None, "scopes": "",
                       "connected_at": None, "credential_type": "none",
                   })
+        if "managed" in item["auth_methods"]:
+            try:
+                uniconnect.profile_for(connector_id)
+                item["account"] = uniconnect.account((connector_id, context.user_id, context.tenant_id))
+            except oauth.OAuthError:
+                status["status"] = "reauthorization_required"
         if "zhiying" in item["auth_methods"]:
             try:
                 item["account"] = uniconnect.account((connector_id, context.user_id, context.tenant_id))
@@ -223,6 +233,7 @@ async def get_connector_oauth_app(
     except HTTPException:
         callback_url = None
     return {**client, "callback_url": callback_url,
+            "managed_rest": (connector.get("config") or {}).get("auth_type") == uniconnect.GENERIC,
             "managed_desk": (connector.get("config") or {}).get("auth_type") == uniconnect.MODE,
             "oauth_enabled": oauth.is_oauth_config(connector.get("config") or {})}
 
@@ -311,10 +322,10 @@ async def discover_connector_tools(
 
 
 def _check_desk_authorization(config, connector_id, context):
-    if config.get("auth_type") == uniconnect.MODE:
+    if config.get("auth_type") in uniconnect.MODES:
         status = oauth.connection_status(connector_id, context.user_id, context.tenant_id)
         if not oauth.runtime_connection_usable(status):
-            raise HTTPException(409, "知应授权已失效，请重新绑定。")
+            raise HTTPException(409, "业务授权已失效，请重新绑定。")
 
 
 @router.post("/{connector_id}/tools/{tool_name}/test")
@@ -474,6 +485,15 @@ async def desk_settings(admin: dict = Depends(auth.require_admin)):
         raise HTTPException(422, str(exc)) from None
 
 
+@router.get("/managed/providers")
+async def managed_providers(admin: dict = Depends(auth.require_admin)):
+    from app.connectors.providers import profiles
+    try:
+        return [{"label": p.name, "value": p.endpoint} for p in profiles().values()]
+    except oauth.OAuthError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
 class DeskKeyInput(BaseModel):
     token: SecretStr
     confirm_id: str | None = None
@@ -482,22 +502,35 @@ class DeskKeyInput(BaseModel):
 @router.post("/{connector_id}/zhiying")
 async def bind_desk(connector_id: str, body: DeskKeyInput,
                     context: AuthContext = Depends(auth.get_auth_context)):
+    return await _bind(connector_id, body, context, "zhiying")
+
+
+@router.post("/{connector_id}/managed")
+async def bind_provider(connector_id: str, body: DeskKeyInput,
+                        context: AuthContext = Depends(auth.get_auth_context)):
+    return await _bind(connector_id, body, context, "managed")
+
+
+async def _bind(connector_id, body, context, method):
     item = _visible_oauth_connectors(context).get(connector_id)
-    if not item or "zhiying" not in item["auth_methods"]:
-        raise HTTPException(404, "未分配该知应服务。")
+    if not item or method not in item["auth_methods"]:
+        raise HTTPException(404, "未分配该业务服务。")
     key = (connector_id, context.user_id, context.tenant_id)
     token = body.token.get_secret_value().strip()
     try:
         if body.confirm_id is None:
-            return {"account": await uniconnect.inspect_key(token)}
+            profile = uniconnect.profile_for(connector_id)
+            return {"account": await profile.inspect(token) if profile else await uniconnect.inspect_key(token)}
         account = await uniconnect.bind(key, token, body.confirm_id)
     except oauth.OAuthError as exc:
         raise HTTPException(422, str(exc)) from None
+    except PermissionError:
+        raise HTTPException(422, "业务系统未接受该密钥。") from None
     except Exception as exc:
         # Never echo upstream bodies, credentials, management session or SQL parameters.
         import logging
-        logging.getLogger(__name__).warning("知应绑定失败 %s", type(exc).__name__)
-        raise HTTPException(502, "知应或网关暂时无法完成授权，请联系管理员检查服务配置。") from None
+        logging.getLogger(__name__).warning("业务绑定失败 %s", type(exc).__name__)
+        raise HTTPException(502, "业务系统或网关暂时无法完成授权，请联系管理员检查服务配置。") from None
     await _invalidate_connector_runtime(connector_id, context.user_id)
     audit.log("bind", "connector", connector_id,
               admin={"id":context.user_id, "username":context.username})

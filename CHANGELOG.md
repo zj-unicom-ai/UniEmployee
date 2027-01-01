@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 新增 [UniConnect 通用只读 REST 连接器](docs/guide/uniconnect-rest.md)，可配置个人 Bearer 密钥验证、账号字段和 GET 工具，复用网关身份、续期及回收流程。
+
 - DeepAgents 从 `0.7.53` 升至 `0.7.58`，LangGraph 升至 `1.3.6`，同步更新兼容依赖。上游修复固定技能的文件读取权限、工具搜索及文件路径处理，并更新 wcmatch 以修复安全问题。
 - 上游摘要中间件默认保留旧 `write_file` 和 `edit_file` 参数，避免截断影响提示缓存匹配。
 
