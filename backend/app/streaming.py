@@ -156,6 +156,8 @@ def reconstruct(messages: list) -> list[dict]:
     turns: list[dict] = []
     cur_ai: dict | None = None
     pending: list[dict] = []
+    desk_tool = None
+    question = ""
     for m in messages:
         tname = type(m).__name__
         if tname == "HumanMessage" and getattr(m, "additional_kwargs", {}).get("lc_source") == "pinned_skill":
@@ -167,7 +169,9 @@ def reconstruct(messages: list) -> list[dict]:
                 user_turn.setdefault("skills", []).append(label)
             continue
         if tname == "HumanMessage":
-            turns.append({"role": "user", "content": text_of(m)})
+            question = text_of(m)
+            desk_tool = None
+            turns.append({"role": "user", "content": question})
             cur_ai, pending = None, []
         elif tname == "AIMessage":
             tcs = [{"name": tc.get("name"), "args": tc.get("args"), "result": None}
@@ -187,8 +191,18 @@ def reconstruct(messages: list) -> list[dict]:
                 else:
                     cur_ai = {"role": "assistant", "content": txt, "tool_calls": []}
                     turns.append(cur_ai)
+                metadata = getattr(m, "additional_kwargs", {})
+                if metadata.get("desk_answer"):
+                    payload = metadata.get("desk_result")
+                    if payload is None and desk_tool is not None:
+                        from app.connectors.zhiying_reader import list_payload
+                        payload = list_payload(desk_tool, question)
+                    if payload and payload.get("kind") == "zhiying_ticket_list":
+                        cur_ai["desk_result"] = payload
                 pending = []
         elif tname == "ToolMessage":
+            if getattr(m, "name", "") in ("desk-list-service-tickets", "desk-rest"):
+                desk_tool = m
             tool_call_id = getattr(m, "tool_call_id", None)
             matched = False
             if tool_call_id:
@@ -691,6 +705,9 @@ async def _stream_run(conv_id: str, input_, user_id: str = "default", role: str 
                                        "status": "failed" if tool_status == "error" else "completed",
                                        "output": text_of(m)[:2000]})
                     elif isinstance(m, AIMessage) and not m.tool_calls:
+                        desk_result = getattr(m, "additional_kwargs", {}).get("desk_result")
+                        if isinstance(desk_result, dict) and desk_result.get("kind") == "zhiying_ticket_list":
+                            yield sse({"type": "desk_result", "result": desk_result})
                         # 中间件和非流式模型可能只在 updates 中提供完整正文。
                         final_answer = text_of(m) or final_answer
                     elif getattr(m, "tool_calls", None):

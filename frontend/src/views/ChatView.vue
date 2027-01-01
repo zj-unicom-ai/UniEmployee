@@ -184,6 +184,9 @@
           v-for="(msg, idx) in messages" :key="idx"
           :msg="msg"
           :idx="idx"
+          ticket-actions
+          :busy="stream.sending.value || uploading"
+          @ticket-detail="viewDeskTicket"
           @rate="submitRating"
           @approve="(id, midx) => decide(id, 'approve', midx)"
           @reject="(id, midx) => decide(id, 'reject', midx)"
@@ -399,6 +402,11 @@ function markConversationPersisted(cid) {
 /* ---------- 发送 / 审批 ---------- */
 const uploading = ref(false)
 
+function viewDeskTicket(id) {
+  if (stream.sending.value || uploading.value || !Number.isSafeInteger(id) || id <= 0) return
+  void onSend('请查看知应工单 #' + id + ' 的详情和最新处理记录。')
+}
+
 async function onSend(text, files = [], onAccepted = () => {}) {
   if (!convId.value) return
   const targetConvId = convId.value
@@ -582,6 +590,7 @@ async function openConversation(cid, { syncUrl = true, replaceUrl = false } = {}
         // markdown 渲染的是去掉报告段后的剩余文本
         const { reportHtml, cleanedMd } = extractReport(t.content || '')
         const msg = { role: 'bot', content: '', html: renderMd(cleanedMd), _md: t.content || '', trace: [], time: fmtNow() }
+        if (t.desk_result) msg.deskResult = t.desk_result
         if (reportHtml) msg.reportHtml = reportHtml
         if (t.tool_calls && t.tool_calls.length) {
           msg.trace = t.tool_calls.map(tc => ({

@@ -27,8 +27,10 @@ emit: rated(msg, rating, reason)
 
     <!-- Bot 消息 -->
     <div v-else class="msg-wrapper bot-wrapper">
-      <div class="msg bot">
-        <div v-if="msg.html" class="md" v-html="msg.html"></div>
+      <div class="msg bot" :class="{ 'has-desk-result': hasDeskResult }">
+        <DeskTicketResult v-if="hasDeskResult" :result="msg.deskResult" :actions="ticketActions"
+                          :busy="busy" @detail="$emit('ticket-detail', $event)" />
+        <div v-else-if="msg.html" class="md" v-html="msg.html"></div>
         <div v-else-if="msg.content" class="md">{{ msg.content }}</div>
         <!-- 报告/看板 HTML（REPORT_HTML_START/END 抽取通道），iframe 沙箱渲染 + 下载/新窗口 -->
         <ReportViewer v-if="msg.reportHtml" :html="msg.reportHtml" style="margin: 8px 0 4px" />
@@ -41,7 +43,7 @@ emit: rated(msg, rating, reason)
           <n-button v-if="msg._retryPayload" text size="tiny" @click="$emit('retry', msg)">重新发送</n-button>
         </div>
         <div v-if="msg.notice" class="msg-status running-status">{{ msg.notice }}</div>
-        <div v-if="!msg.html && !msg.content && !msg.error && msg.status !== 'stopped' && msg.status !== 'retried'" class="msg-loading">
+        <div v-if="!hasDeskResult && !msg.html && !msg.content && !msg.error && msg.status !== 'stopped' && msg.status !== 'retried'" class="msg-loading">
           <span class="loading-dot">.</span>
           <span class="loading-dot">.</span>
           <span class="loading-dot">.</span>
@@ -150,18 +152,25 @@ import { useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import ReasonPopover from './ReasonPopover.vue'
 import FileCard from './FileCard.vue'
+import DeskTicketResult from './DeskTicketResult.vue'
 import ReportViewer from '../agent/analyst/ReportViewer.vue'
 
 const props = defineProps({
   msg: { type: Object, required: true },
   idx: { type: Number, required: true },
+  ticketActions: { type: Boolean, default: false },
+  busy: { type: Boolean, default: false },
 })
-defineEmits(['rate', 'approve', 'reject', 'retry'])
+defineEmits(['rate', 'approve', 'reject', 'retry', 'ticket-detail'])
 
 const showReason = ref(false)
 const reasonSelected = ref(null)
 const feedback = useMessage()
 const router = useRouter()
+const hasDeskResult = computed(() => props.msg.deskResult?.kind === 'zhiying_ticket_list'
+  && Array.isArray(props.msg.deskResult.items)
+  && props.msg.deskResult.items.every(t => Number.isSafeInteger(t?.id) && t.id > 0
+    && typeof t.title === 'string' && typeof t.status === 'string'))
 const inlineReports = computed(() => (props.msg.files || []).filter(f => f.artifact_type === 'inline_report'))
 const regularFiles = computed(() => (props.msg.files || []).filter(f => f.artifact_type !== 'inline_report'))
 
@@ -222,6 +231,7 @@ function subagentStatusText(status) {
 }
 .user-att-size { opacity: 0.75; }
 .msg.bot { width: 100%; align-self: flex-start; background: #ffffff; border: 1px solid #e2e8f0; border-bottom-left-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,0.02); }
+.msg.bot.has-desk-result { padding: 0; border: 0; background: transparent; box-shadow: none; }
 .msg-meta { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #94a3b8; }
 .msg-copy { cursor: pointer; opacity: 0.5; transition: opacity 0.15s; font-size: 12px; line-height: 1; position: relative; border: 0; padding: 4px; background: transparent; color: inherit; display: inline-flex; }
 .msg-copy:hover { opacity: 1; }
