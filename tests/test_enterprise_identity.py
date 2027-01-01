@@ -279,6 +279,9 @@ def test_real_enterprise_gateway(settings, monkeypatch, tmp_path, sms_sink, mobi
     desk = Path(os.environ.get("ZHIYING_DIR", Path.home() / "coding/kefu--demo"))
     phones = {"linxiao": "+8613800000001", "lisi": "+8613800000002"}
     if mobile:
+        from app.routes import mobile as mobile_routes
+        monkeypatch.setattr(mobile_routes, "generate_code", lambda: "123456")
+        monkeypatch.setattr(mobile_routes, "_sent", {})
         monkeypatch.setenv("ZHIYING_AUTO_MOBILE", "1")
         monkeypatch.setenv("ZHIYING_PLATFORM_ISSUER", "urn:uniemployee:lab")
         monkeypatch.setenv("ZHIYING_IDENTITY_KIND", "platform_user_id")
@@ -290,7 +293,9 @@ def test_real_enterprise_gateway(settings, monkeypatch, tmp_path, sms_sink, mobi
         result = client.post(prefix+"/send", json={"phone": phone}).raise_for_status()
         assert result.json() == {"ok": True}
         assert client.post(prefix+"/send", json={"phone": phone}).status_code == 429
+        assert client.get(prefix).json()["pending_suffix"] == phone[-4:]
         code = sms_sink[app, phone]
+        assert code == "123456"
         assert client.post(prefix+"/verify", json={"phone": phone, "code": "invalid"}).status_code == 400
         data = {"phone": phone, "code": code}
         client.post(prefix+"/verify", json=data).raise_for_status()
@@ -308,6 +313,20 @@ def test_real_enterprise_gateway(settings, monkeypatch, tmp_path, sms_sink, mobi
             monkeypatch.setenv("ZHIYING_URL", base)
             accounts = {a["username"]: a for a in init["accounts"]}
             ids = {}
+
+            def desk_phones(changes):
+                with httpx.Client(base_url=base, trust_env=False) as mgr:
+                    mgr.post("/api/login", json=accounts["admin"]).raise_for_status()
+                    rows = mgr.get("/api/users").raise_for_status().json()
+                    for row in rows:
+                        if row["username"] in changes:
+                            mgr.post("/api/users", json={**row, "enabled": True,
+                                "phone": changes[row["username"]]}).raise_for_status()
+                    return {r["username"]: r for r in mgr.get("/api/users").json()}
+
+            if mobile:
+                users = desk_phones(phones)
+                assert all(not users[n]["phone_verified"] for n in phones)
             for name in ("linxiao", "lisi"):
                 with httpx.Client(base_url=base, trust_env=False) as client:
                     user = client.post("/api/login", json=accounts[name]).raise_for_status().json()
@@ -342,7 +361,13 @@ def test_real_enterprise_gateway(settings, monkeypatch, tmp_path, sms_sink, mobi
                         from scripts.uniconnect.lab import serve
                         from test_zhiying_self_service import client_at
                         password = secrets.token_urlsafe(20)
-                        a, b = [catalog.users.create_user(n, auth.hash_password(password)) for n in phones]
+                        mgr = catalog.users.create_user("mobile-admin", auth.hash_password(password), role="admin")
+                        headers = {"Authorization": "Bearer "+auth.create_token(catalog.get_user(mgr))}
+                        manager = TestClient(app, headers=headers)
+                        a, b = [manager.post("/api/admin/users", json={"username":n, "password":password,
+                                "phone":phones[n]}).raise_for_status().json()["id"] for n in phones]
+                        assert "mobile" not in ent.identity(a, "default")
+                        assert all(desk_phones({})[n]["phone_verified"] for n in phones)
                         with serve(app, "off") as web:
                             for n in phones:
                                 with client_at(f"http://127.0.0.1:{web}", n, password) as client:
@@ -410,6 +435,14 @@ def test_real_enterprise_gateway(settings, monkeypatch, tmp_path, sms_sink, mobi
                     if mobile:
                         rows = asyncio.run(ent.directory("default", "list"))["items"]
                         assert {x["value"]: x["account_id"] for x in rows} == {a: ids["linxiao"], b: ids["lisi"]}
+                        users = manager.get("/api/admin/users?page=1").json()["items"]
+                        assert all(u["phone_verified"] for u in users if u["id"] in (a,b))
+                        assert all(phones[n] not in str(users) for n in phones)
+                        desk_phones({"lisi": ""})
+                        with pytest.raises(oauth.OAuthError):
+                            asyncio.run(ent.ensure(("desk", b, "default")))
+                        manager.put(f"/api/admin/users/{b}/mobile", json={"phone":""}).raise_for_status()
+                        assert "mobile" not in ent.identity(b, "default")
                         asyncio.run(ent.directory("default", "delete", a))
                         with pytest.raises(oauth.OAuthError):
                             asyncio.run(ent.ensure(("desk", a, "default")))
@@ -456,3 +489,44 @@ def test_mobile_verification_is_account_scoped(settings, monkeypatch, sms_sink):
     for _ in range(5):
         assert client.post(path+"verify", json={"phone": phone, "code": "x"}).status_code == 400
     assert client.post(path+"verify", json={"phone": phone, "code": code}).status_code == 400
+
+
+def test_admin_mobile_lifecycle(settings, monkeypatch, sms_sink):
+    from app import auth
+    from app.main import app
+    from app.routes import mobile
+    monkeypatch.setattr(mobile, "_sent", {})
+    monkeypatch.setattr(mobile, "_pending", {})
+    monkeypatch.setattr(mobile, "generate_code", lambda: "123456")
+    monkeypatch.setenv("ZHIYING_IDENTITY_KIND", "platform_user_id")
+    monkeypatch.setenv("ZHIYING_PLATFORM_ISSUER", "urn:uniemployee:test")
+    monkeypatch.setenv("ZHIYING_AUTO_MOBILE", "1")
+
+    def session(uid):
+        return TestClient(app, headers={"Authorization": "Bearer "+auth.create_token(catalog.get_user(uid))})
+
+    admin = session(catalog.users.create_user("mgr", "!test", role="admin"))
+    create = {"username":"alice", "phone":"13800000001", "password":secrets.token_urlsafe(16)}
+    uid = admin.post("/api/admin/users", json=create).raise_for_status().json()["id"]
+    assert admin.post("/api/admin/users", json={**create,"username":"bob"}).status_code == 409
+    assert not catalog.get_user_by_username("bob")
+    assert create["phone"] not in admin.get("/api/admin/users").text
+    url = f"/api/admin/users/{uid}/mobile"
+    user = session(uid)
+    assert user.put(url, json={"phone":""}).status_code == 403
+    other = session(catalog.users.create_user("other", "!test", role="admin", tenant_id="other"))
+    assert other.put(url, json={"phone":""}).status_code == 404
+    assert "mobile" not in ent.identity(uid,"default")
+    first = {"phone":create["phone"], "code":"123456"}
+    second = {"phone":"13800000002","code":"123456"}
+    send, verify = "/api/auth/mobile/send", "/api/auth/mobile/verify"
+    assert user.post(send, json=second).status_code == 409
+    user.post(send, json=first).raise_for_status()
+    admin.put(url, json=second).raise_for_status()
+    assert user.post(verify, json=first).status_code == 400
+    mobile._sent.clear()
+    user.post(send, json=second).raise_for_status()
+    user.post(verify, json=second).raise_for_status()
+    assert ent.identity(uid,"default")["mobile"] == "+86"+second["phone"]
+    admin.put(url, json={"phone":""}).raise_for_status()
+    assert "mobile" not in ent.identity(uid,"default")

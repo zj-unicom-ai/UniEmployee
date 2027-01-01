@@ -25,6 +25,7 @@
 
     <div class="profile-card" v-if="mobile">
       <div class="section-title">手机号验证</div>
+      <p v-if="mobile.pending_suffix">预留手机号尾号 {{ mobile.pending_suffix }}，待本人验证</p>
       <p v-if="mobile.suffix">已验证尾号 {{ mobile.suffix }}。换号请联系管理员核验。</p>
       <p v-else-if="!mobile.enabled">短信服务尚未启用</p>
       <template v-else>

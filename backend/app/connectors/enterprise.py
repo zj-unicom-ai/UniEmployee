@@ -59,7 +59,7 @@ def identity(user_id, tenant):
             with closing(catalog._conn()) as con:
                 row = con.execute("SELECT phone,revision FROM verified_mobiles WHERE tenant=? AND user_id=?",
                                   (tenant, user_id)).fetchone()
-            if row:
+            if row and not row["revision"].startswith("pending:"):
                 subject.update(mobile=row["phone"], revision=row["revision"])
         return subject
     column = {"employee_number": "employee_no", "phone_number": "verified_phone"}[kind]

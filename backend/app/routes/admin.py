@@ -15,6 +15,8 @@ from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
 
+from app.routes.mobile import normalize, Mobile, clear_challenge
+from app.connectors.uniconnect import transaction
 from app import audit, auth, catalog, runtime, traces
 from app.employee_gateway import publications
 from app.models import (UserCreateIn, UserUpdateIn, PasswordIn,
@@ -612,10 +614,36 @@ async def delete_org_api(oid: str, request: Request,
 
 @router.get("/users")
 async def list_users_api(page: int | None = None, page_size: int = 10,
-                         org_id: str | None = None):
-    if page:
-        return catalog.list_users_paged(page, page_size, org_id=org_id)
-    return catalog.list_users(org_id=org_id)
+                         org_id: str | None = None, admin: dict = Depends(auth.require_admin)):
+    data = catalog.list_users_paged(page, page_size, org_id=org_id) if page else catalog.list_users(org_id=org_id)
+    users = data["items"] if page else data
+    if users:
+        with transaction() as con:
+            marks = ",".join("?" for _ in users)
+            rows = con.execute(f"SELECT user_id,phone,revision FROM verified_mobiles WHERE tenant=? AND user_id IN ({marks})",
+                               [admin["tenant_id"], *[u["id"] for u in users]]).fetchall()
+        phones = {r["user_id"]: r for r in rows}
+        for u in users:
+            row = phones.get(u["id"])
+            u["phone_suffix"] = row["phone"][-4:] if row else ""
+            u["phone_verified"] = bool(row and not row["revision"].startswith("pending:"))
+    return data
+
+
+@router.put("/users/{uid}/mobile")
+def maintain_mobile(uid: str, body: Mobile, request: Request, admin: dict = Depends(auth.require_admin)):
+    phone = normalize(body.phone) if body.phone.strip() else ""
+    try:
+        with transaction() as con:
+            if not con.execute("SELECT 1 FROM users WHERE id=? AND tenant_id=? AND deleted_at IS NULL",
+                               (uid, admin["tenant_id"])).fetchone():
+                raise HTTPException(404, "用户不存在")
+            catalog.users.set_mobile(con, admin["tenant_id"], uid, phone)
+    except ValueError as exc:
+        raise HTTPException(409, "该号码已登记") from exc
+    clear_challenge(admin["tenant_id"], uid)
+    audit.log("update" if phone else "delete", "user_mobile", uid, admin, request)
+    return {"ok": True}
 
 
 @router.post("/users")
@@ -627,8 +655,12 @@ async def create_user_api(body: UserCreateIn, request: Request,
         return {"error": "role 必须是 admin 或 user"}
     if body.org_id and not catalog.get_org(body.org_id):
         return {"error": "归属部门不存在"}
-    uid = catalog.create_user(body.username, auth.hash_password(body.password),
-                              role=body.role, org_id=body.org_id)
+    phone = normalize(body.phone) if body.phone.strip() else ""
+    try:
+        uid = catalog.create_user(body.username, auth.hash_password(body.password),
+                                  role=body.role, org_id=body.org_id, tenant_id=admin["tenant_id"], phone=phone)
+    except ValueError as exc:
+        raise HTTPException(409, "创建失败，请检查账号和手机号是否重复") from exc
     audit.log("create", "user", uid, admin, request, after=_user_snap(catalog.get_user(uid)))
     return {"id": uid, "username": body.username, "role": body.role}
 

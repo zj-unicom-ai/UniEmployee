@@ -1,0 +1,116 @@
+--- a/auth.js
++++ b/auth.js
+@@ -1,3 +1,4 @@
++import {normalizeMobile} from "./enterprise.js";
+ import { randomBytes, createHash } from "node:crypto";
+ import { writeFileSync } from "node:fs";
+ import { hashSync, verifySync, Algorithm } from "@node-rs/argon2";
+@@ -193,7 +194,9 @@
+       : res.status(403).json({ error: "需要管理员权限" }),
+   );
+   app.get("/api/users", (req, res) =>
+-    res.json(db.prepare("SELECT " + profile + " FROM users ORDER BY id").all()),
++    res.json(db.prepare("SELECT " + profile + `, substr(m.phone,-4) AS phone_suffix,
++      CASE WHEN m.revision IS NOT NULL AND m.revision NOT LIKE 'pending:%' THEN 1 ELSE 0 END AS phone_verified
++      FROM users LEFT JOIN verified_mobiles m ON m.account_id=users.id ORDER BY id`).all()),
+   );
+   app.post("/api/users", (req, res) => {
+     const x = z
+@@ -209,45 +212,67 @@
+         role: z.enum(["employee", "staff", "admin"]),
+         enabled: z.boolean(),
+         password: password.optional(),
++        phone: z.string().max(24).optional(),
+       })
+       .parse(req.body);
+     if (x.role === "staff" && !departments.includes(x.department))
+       return res.status(400).json({ error: "处理人员必须选择工单服务部门" });
++    const phone = normalizeMobile(x.phone);
++    if (x.phone?.trim() && !phone)
++      return res.status(400).json({error:"手机号格式无效"});
++    function saveMobile(uid) {
++      if (x.phone === undefined) return;
++      db.prepare("DELETE FROM verified_mobiles WHERE account_id=?").run(uid);
++      if (phone) db.prepare("INSERT INTO verified_mobiles(account_id,phone,revision) VALUES(?,?,?)")
++        .run(uid,phone,"pending:" + secret());
++      app.locals.clearMobileChallenge?.(uid);
++    }
++    function save(run) {
++      db.exec("BEGIN IMMEDIATE");
++      try {
++        const id = run();
++        saveMobile(id);
++        db.exec("COMMIT");
++        return res.json(userById.get(id));
++      } catch (err) {
++        db.exec("ROLLBACK");
++        if (err.errcode === 2067 || err.errcode === 1555)
++          return res.status(409).json({error:"账号或手机号已登记"});
++        throw err;
++      }
++    }
+     if (!x.id) {
+-      if (db.prepare("SELECT 1 FROM users WHERE username=?").get(x.username))
+-        return res.status(409).json({ error: "账号已存在" });
+-      const id = insert.run(
+-        x.username,
+-        x.name,
+-        x.department,
+-        x.role,
+-        encode(x.password),
+-      ).lastInsertRowid;
+-      return res.json(userById.get(id));
++      return save(() => insert.run(x.username,x.name,x.department,x.role,encode(x.password)).lastInsertRowid);
+     }
+     const old = userById.get(x.id);
+     if (!old || old.username !== x.username)
+       return res.status(404).json({ error: "用户不存在或账号不一致" });
+-    if (x.id === req.user.id)
+-      return res.status(403).json({ error: "不能在此修改自身管理员账号" });
+-    db.prepare(
+-      "UPDATE users SET name=?,department=?,role=?,enabled=?,password=coalesce(?,password) WHERE id=?",
+-    ).run(
+-      x.name,
+-      x.department,
+-      x.role,
+-      +x.enabled,
+-      x.password ? encode(x.password) : null,
+-      x.id,
+-    );
+-    if (
+-      !x.enabled ||
+-      x.password ||
+-      old.department !== x.department ||
+-      old.role !== x.role
+-    )
+-      revoke(x.id);
+-    res.json(userById.get(x.id));
++    if (x.id === req.user.id) {
++      if (x.phone === undefined || x.name !== old.name || x.department !== old.department ||
++          x.role !== old.role || !x.enabled || x.password)
++        return res.status(403).json({ error: "此处仅能维护自身手机号" });
++      return save(() => x.id);
++    }
++    return save(() => {
++      db.prepare(
++        "UPDATE users SET name=?,department=?,role=?,enabled=?,password=coalesce(?,password) WHERE id=?",
++      ).run(
++        x.name,
++        x.department,
++        x.role,
++        +x.enabled,
++        x.password ? encode(x.password) : null,
++        x.id,
++      );
++      if (
++        !x.enabled ||
++        x.password ||
++        old.department !== x.department ||
++        old.role !== x.role
++      )
++        revoke(x.id);
++      return x.id;
++    });
+   });
+   app.get("/api/keys", (req, res) =>
+     res.json(
