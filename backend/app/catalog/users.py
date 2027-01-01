@@ -19,32 +19,45 @@ _USER_LIST_COLS = ("u.id, u.username, u.role, u.status, u.tenant_id, u.org_id, "
 def create_user(username: str, password_hash: str, role: str = "user",
                 tenant_id: str = "default", user_id: str | None = None,
                 org_id: str | None = None, auth_provider: str = "local",
-                is_emergency_admin: bool = False) -> str:
+                is_emergency_admin: bool = False, phone: str = "") -> str:
     # 秒级时间戳同秒会撞主键（批量建用户/测试夹具），追加随机段保证唯一
     uid = user_id or ("u_" + time.strftime("%Y%m%d%H%M%S") + uuid.uuid4().hex[:6])
     now = time.strftime("%Y-%m-%d %H:%M:%S")
-    con = _conn()
-    old = con.execute(
-        "SELECT id FROM users WHERE username=? AND deleted_at IS NOT NULL",
-        (username,)).fetchone()
-    if old:
-        con.execute("DELETE FROM desktop_sessions WHERE user_id=?", (old["id"],))
-        con.execute(
-            "UPDATE users SET password_hash=?, role=?, status='active', tenant_id=?, "
-            "org_id=?, auth_provider=?, is_emergency_admin=?, deleted_at=NULL WHERE username=?",
-            (password_hash, role, tenant_id, org_id, auth_provider,
-             1 if is_emergency_admin else 0, username))
-        con.commit()
-        con.close()
-        return old["id"]
-    con.execute(
-        "INSERT OR IGNORE INTO users(id,username,password_hash,role,status,tenant_id,org_id,auth_provider,is_emergency_admin,created_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?)",
-        (uid, username, password_hash, role, "active", tenant_id, org_id,
-         auth_provider, 1 if is_emergency_admin else 0, now))
-    con.commit()
-    con.close()
+    from app.connectors.uniconnect import transaction
+    with transaction() as con:
+        old = con.execute(
+            "SELECT id FROM users WHERE username=? AND deleted_at IS NOT NULL",
+            (username,)).fetchone()
+        if old:
+            con.execute("DELETE FROM desktop_sessions WHERE user_id=?", (old["id"],))
+            con.execute(
+                "UPDATE users SET password_hash=?, role=?, status='active', tenant_id=?, "
+                "org_id=?, auth_provider=?, is_emergency_admin=?, deleted_at=NULL WHERE username=?",
+                (password_hash, role, tenant_id, org_id, auth_provider,
+                 1 if is_emergency_admin else 0, username))
+            uid = old["id"]
+        else:
+            created = con.execute(
+                "INSERT OR IGNORE INTO users(id,username,password_hash,role,status,tenant_id,org_id,auth_provider,is_emergency_admin,created_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (uid, username, password_hash, role, "active", tenant_id, org_id,
+                 auth_provider, 1 if is_emergency_admin else 0, now))
+            if phone and created.rowcount != 1:
+                raise ValueError("用户名已存在")
+        if phone:
+            set_mobile(con, tenant_id, uid, phone)
     return uid
+
+
+def set_mobile(con, tenant, uid, phone):
+    """管理员只可预登记或清除。冲突时回滚整个操作。"""
+    con.execute("DELETE FROM verified_mobiles WHERE tenant=? AND user_id=?", (tenant, uid))
+    if phone:
+        result = con.execute(
+            "INSERT INTO verified_mobiles(tenant,user_id,phone,revision) VALUES(?,?,?,?) ON CONFLICT DO NOTHING",
+            (tenant, uid, phone, "pending:" + uuid.uuid4().hex))
+        if not result.rowcount:
+            raise ValueError("该号码已登记")
 
 
 def get_user(user_id: str) -> dict | None:

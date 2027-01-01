@@ -65,7 +65,7 @@ UE_ENTERPRISE_LAB=1 ZHIYING_DIR="$HOME/coding/kefu--demo" PYTHONPATH=backend \
 
 普通用户在 UniEmployee「个人档案」和知应「我的账号」分别验证本人手机号。国内 11 位手机号会加上 +86，其他号码使用包含国家区号的 E.164 格式。两侧都需要登录。知应个人 API 密钥不能管理手机号。手机号单独保存，平台按租户唯一，知应演示库按实例唯一。
 
-1. 将新版 enterprise.js 复制到知应工程，首次接入时先安装上文 server.patch。再在知应工程根目录执行 `patch -p1 < "$UNIEMPLOYEE_DIR/integrations/zhiying/mobile-ui.patch"`。已经安装的补丁无需重复执行。
+1. 将新版 enterprise.js 复制到知应工程，首次接入时先安装上文 server.patch。再在知应工程根目录分别应用 `mobile-admin.patch` 和 `mobile-ui.patch`，例如 `patch -p1 < "$UNIEMPLOYEE_DIR/integrations/zhiying/mobile-admin.patch"`。已安装旧版 mobile-ui.patch 时先还原旧补丁，或按版本差异更新 public/account.js。已经安装的补丁无需重复执行。
 2. 在平台和独立适配器设置 `ZHIYING_IDENTITY_KIND=platform_user_id`。平台、适配器和知应都配置相同的 `ZHIYING_PLATFORM_ISSUER` 和 `ZHIYING_AUTO_MOBILE=1`。未显式启用时沿用原来的人工映射。已有自动映射关闭开关后会被拒绝。
 3. 平台与知应各自配置 `SMS_URL` 和 `SMS_TOKEN`，可用不同的密钥。服务通过 HTTPS POST 到企业短信发送接口，带 Bearer 认证，JSON 字段为 phone、code 和 app（uniemployee 或 zhiying）。接口成功接收须返回 2xx，禁止记录明文请求体。仅本机测试允许使用 HTTP 回环地址。重启三项服务。
 4. 管理员分配已接入企业连接器的数字员工。普通平台用户第一次使用时，知应按双方已验证的号码、受信平台命名空间和租户查找启用的 employee 账号。自动匹配仅对没有现存映射的账号生效，保留人工映射优先级。平台管理员、知应管理员和部门处理人不能通过手机号自动取得权限。
@@ -80,3 +80,11 @@ UE_ENTERPRISE_LAB=1 PYTHONPATH=backend uv run python -m pytest tests/test_enterp
 ```
 
 默认使用确定性测试模型。如需本地模型，另设 UE_LIVE_MODEL=1、MODEL_NAME 和 OpenAI 兼容的本地服务地址及凭据。
+
+
+### 管理员维护手机号
+
+- UniEmployee「用户管理」可以在新建用户时预登记号码，已有用户点击手机号列进行修改或清除。
+- 知应「用户管理」在新增用户或管理弹窗中设置手机号。编辑时留空保留原号码，清除需勾选确认。当前管理员只可维护本人的手机号。
+- 列表只展示尾号和验证状态。预登记后，用户须在两边的个人页面分别输入预留号码并完成验证码校验。换号会立即暂停基于手机号的匹配。原账号对在两端号码重新一致、变更侧完成管理员预登记和本人验证后可继续使用。清空后如要恢复旧关联，请先由管理员重新登记。已删除的目录映射不能通过此流程恢复。手动授权和 OIDC 目录独立维护。
+- 联调用例在隔离数据库和临时短信接收器里将两边的手机号验证码设为 `123456`，仍需发起发送。账号登录沿用密码。固定验证码仅由测试脚本注入，常驻服务不接受固定验证码。生产环境配置两侧的 SMS_URL 和 SMS_TOKEN 后使用随机验证码。

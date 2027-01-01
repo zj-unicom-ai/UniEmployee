@@ -43,6 +43,7 @@
       <n-form label-placement="left" :label-width="70" size="small">
         <n-form-item label="用户名"><n-input v-model:value="createForm.username" placeholder="登录用户名" /></n-form-item>
         <n-form-item label="密码"><n-input v-model:value="createForm.password" type="password" placeholder="初始密码" /></n-form-item>
+        <n-form-item label="手机号"><n-input v-model:value="createForm.phone" placeholder="选填，需本人验证" maxlength="16" /></n-form-item>
         <n-form-item label="角色">
           <n-select v-model:value="createForm.role" :options="[{label:'普通用户（user）',value:'user'},{label:'管理员（admin）',value:'admin'}]" />
         </n-form-item>
@@ -56,6 +57,17 @@
         </n-form-item>
       </n-form>
       <template #footer><n-space><n-button @click="createModal=false">取消</n-button><n-button type="primary" @click="doCreate">创建</n-button></n-space></template>
+    </n-modal>
+
+    <n-modal v-model:show="mobileOpen" preset="card" title="维护手机号" style="width:420px;max-width:95vw">
+      <p>{{ mobileUser.username }} · {{ mobileLabel(mobileUser) }}</p>
+      <n-input v-model:value="mobileNumber" placeholder="输入新手机号或带国家区号的号码" :maxlength="16" />
+      <p>修改或清除后，原手机号验证失效，基于手机号的工单访问暂停。新号码需本人验证。</p>
+      <template #footer><n-space justify="end">
+        <n-button v-if="mobileUser.phone_suffix" type="error" secondary @click="saveMobile(true)">清除绑定</n-button>
+        <n-button @click="mobileOpen=false">取消</n-button>
+        <n-button type="primary" :disabled="!mobileNumber.trim()" @click="saveMobile(false)">保存号码</n-button>
+      </n-space></template>
     </n-modal>
 
     <!-- 调整部门弹窗 -->
@@ -138,7 +150,29 @@ const selectedOrg = ref(null)   // null = 全部用户
 
 // 新建用户
 const createModal = ref(false)
-const createForm = reactive({ username: '', password: '', role: 'user', org_id: null })
+const createForm = reactive({ username: '', phone: '', password: '', role: 'user', org_id: null })
+
+const mobileOpen = ref(false)
+const mobileUser = ref({})
+const mobileNumber = ref('')
+function mobileLabel(row) {
+  return row.phone_suffix ? '****' + row.phone_suffix + (row.phone_verified ? ' · 已验证' : ' · 待验证') : '未登记'
+}
+function openMobile(row) {
+  mobileUser.value = row
+  mobileNumber.value = ''
+  mobileOpen.value = true
+}
+async function saveMobile(clear) {
+  if (mobileUser.value.phone_suffix && !window.confirm('确认修改或清除手机号？原验证将失效。')) return
+  try {
+    await api.put('/admin/users/' + encodeURIComponent(mobileUser.value.id) + '/mobile',
+      {phone: clear ? '' : mobileNumber.value.trim()})
+    mobileOpen.value = false
+    message.success(clear ? '已清除手机号' : '已登记，请用户在个人档案中验证')
+    await loadUsers()
+  } catch (e) { message.error(e.response?.data?.detail || '保存失败') }
+}
 
 // 调整用户部门
 const orgMoveModal = ref(false)
@@ -307,6 +341,11 @@ const columns = computed(() => [
     ]),
   },
   {
+    title: '手机号 · 点击维护', key: 'phone_suffix', width: 164,
+    render: row => h(NButton, { text: true, type: 'primary', onClick: () => openMobile(row) },
+      { default: () => mobileLabel(row) }),
+  },
+  {
     title: '部门', key: 'org_name', width: 140,
     render: (row) => row.org_name
       ? h(NTag, { size: 'small', round: true, bordered: false }, { default: () => row.org_name })
@@ -355,7 +394,7 @@ function onPageChange(p) {
 }
 
 function openCreate() {
-  createForm.username = ''; createForm.password = ''; createForm.role = 'user'
+  createForm.phone = ''; createForm.username = ''; createForm.password = ''; createForm.role = 'user'
   // 默认选中当前筛选的部门
   createForm.org_id = selectedOrg.value || null
   createModal.value = true
@@ -369,7 +408,7 @@ async function doCreate() {
     message.success('已创建')
     createModal.value = false
     await Promise.all([loadUsers(), loadOrgs()])
-  } catch (e) { message.error('创建失败：' + e.message) }
+  } catch (e) { message.error(e.response?.data?.detail || '创建失败：' + e.message) }
 }
 
 function openOrgMove(row) {

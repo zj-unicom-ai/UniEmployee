@@ -93,13 +93,21 @@ export function installEnterpriseRoutes(app, db, env = process.env) {
       const mapped = db.prepare("SELECT account_id FROM enterprise_identities WHERE tenant=? AND issuer=? AND kind='platform_user_id' AND value=?").get(...keys);
       if (pin || !mapped) {
         if (env.ZHIYING_AUTO_MOBILE !== "1" || i.issuer !== env.ZHIYING_PLATFORM_ISSUER ||
-            !/^\+[1-9][0-9]{7,14}$/.test(i.mobile) || !/^[a-f0-9]{32}$/.test(i.revision)) return null;
+            !/^\+[1-9][0-9]{7,14}$/.test(i.mobile) || !/^(?:confirmed:)?[a-f0-9]{32}$/.test(i.revision)) return null;
         const match = db.prepare(`SELECT m.account_id,m.revision FROM verified_mobiles m JOIN users u
-          ON u.id=m.account_id WHERE m.phone=? AND u.enabled=1 AND u.role='employee'`).get(i.mobile);
+          ON u.id=m.account_id WHERE m.phone=? AND u.enabled=1 AND u.role='employee' AND m.revision NOT LIKE 'pending:%'`).get(i.mobile);
         if (!match || !belongsToTenant(db, tenants, match.account_id, i.tenant)) return null;
         if (pin) {
-          if (!mapped || mapped.account_id!==pin.account_id || pin.account_id!==match.account_id ||
-              pin.platform_rev!==i.revision || pin.desk_rev!==match.revision) return null;
+          if (!mapped || !pin.platform_rev || mapped.account_id!==pin.account_id ||
+              pin.account_id!==match.account_id) return null;
+          // 仅允许同一对账号在管理员预登记、本人重新验证后更新版本。
+          if (pin.platform_rev!==i.revision || pin.desk_rev!==match.revision) {
+            if (purpose!=="resolve" ||
+                (pin.platform_rev!==i.revision && !i.revision.startsWith("confirmed:")) ||
+                (pin.desk_rev!==match.revision && !match.revision.startsWith("confirmed:"))) return null;
+            db.prepare("UPDATE mobile_pins SET platform_rev=?, desk_rev=? WHERE tenant=? AND issuer=? AND value=?")
+              .run(i.revision, match.revision, ...keys);
+          }
         } else {
           if (purpose!=="resolve") return null;
           db.exec("BEGIN IMMEDIATE");
@@ -244,19 +252,22 @@ export function installEnterpriseDirectory(app, db, { tenants, env }) {
 
 function installMobile(app, db, env) {
   const pending = new Map(), sent = new Map();
-  const normalize = raw => {
-    if (typeof raw !== "string") return "";
-    const n = raw.trim();
-    if (/^1[3-9][0-9]{9}$/.test(n)) return "+86" + n;
-    return /^\+[1-9][0-9]{7,14}$/.test(n) ? n : "";
-  };
-  app.get("/api/mobile", (req, res) => {
-    const row = db.prepare("SELECT phone FROM verified_mobiles WHERE account_id=?").get(req.user.id);
-    res.json({suffix: row?.phone.slice(-4) || "", enabled: !!(env.SMS_URL && env.SMS_TOKEN)});
+  app.locals ??= {};
+  app.locals.clearMobileChallenge = uid => pending.delete(uid);
+  const normalize = normalizeMobile;
+  const registration = uid => db.prepare("SELECT phone,revision FROM verified_mobiles WHERE account_id=?").get(uid);
+  app.get("/api/mobile", (req,res) => {
+    const row = registration(req.user.id);
+    const pending = row?.revision.startsWith("pending:");
+    res.json({suffix: row && !pending ? row.phone.slice(-4) : "",
+      pending_suffix: pending ? row.phone.slice(-4) : "", enabled: !!(env.SMS_URL && env.SMS_TOKEN)});
   });
   app.post("/api/mobile/send", async (req, res) => {
     const phone = normalize(req.body?.phone), uid = req.user.id;
     if (!phone) return res.status(400).json({error:"手机号格式无效"});
+    const row = registration(uid);
+    if (row && (row.phone !== phone || !row.revision.startsWith("pending:")))
+      return res.status(409).json({error:"请核对预留号码或联系管理员重置"});
     const now = Date.now();
     for (const [key, times] of sent) if (now-times.at(-1)>=3600000) sent.delete(key);
     for (const [key, item] of pending) if (item.expires<=now) pending.delete(key);
@@ -267,9 +278,9 @@ function installMobile(app, db, env) {
       sent.set(key, times);
     }
     for (const key of [uid, phone]) sent.get(key).push(now);
-    const code = String(randomInt(1000000)).padStart(6,"0");
-    const item = {phone, code, expires: now+300000, attempts:5};
-    pending.delete(uid);
+    const code = (app.locals.mobileCodeGenerator ?? (() => String(randomInt(1000000)).padStart(6,"0")))();
+    const item = {phone, code, revision:row?.revision, expires: now+300000, attempts:5};
+    pending.set(uid,item);
     try {
       const url = new URL(env.SMS_URL);
       if (!env.SMS_TOKEN || !(url.protocol==="https:" || (url.protocol==="http:" && url.hostname==="127.0.0.1")))
@@ -278,7 +289,7 @@ function installMobile(app, db, env) {
         headers:{"Content-Type":"application/json", Authorization:"Bearer "+env.SMS_TOKEN},
         body:JSON.stringify({phone,code,app:"zhiying"})});
       if (!response.ok) throw new Error();
-      pending.set(uid,item);
+      item.sent=true;
       res.json({ok:true});
     } catch {
       res.status(503).json({error:"短信发送失败"});
@@ -286,15 +297,26 @@ function installMobile(app, db, env) {
   });
   app.post("/api/mobile/verify", (req,res) => {
     const uid=req.user.id, item=pending.get(uid), phone=normalize(req.body?.phone);
-    if (!item || item.expires<=Date.now()) return res.status(400).json({error:"请重新获取验证码"});
+    if (!item?.sent || item.expires<=Date.now()) return res.status(400).json({error:"请重新获取验证码"});
     const code=req.body?.code;
     const valid = phone===item.phone && typeof code==="string" && /^[0-9]{6}$/.test(code) &&
       timingSafeEqual(Buffer.from(code),Buffer.from(item.code));
     if (--item.attempts===0 || valid) pending.delete(uid);
     if (!valid) return res.status(400).json({error:"验证码无效"});
-    if (!db.prepare("INSERT OR IGNORE INTO verified_mobiles(account_id,phone,revision) VALUES(?,?,?)")
-      .run(uid,phone,randomUUID()).changes)
+    const result = item.revision
+      ? db.prepare("UPDATE verified_mobiles SET revision=? WHERE account_id=? AND phone=? AND revision=?")
+          .run("confirmed:"+randomUUID(),uid,phone,item.revision)
+      : db.prepare("INSERT OR IGNORE INTO verified_mobiles(account_id,phone,revision) VALUES(?,?,?)")
+          .run(uid,phone,randomUUID());
+    if (!result.changes)
       return res.status(409).json({error:"已有绑定，请联系管理员核验"});
     res.json({ok:true});
   });
+}
+
+export function normalizeMobile(raw) {
+  if (typeof raw !== "string") return "";
+  const n = raw.trim();
+  if (/^1[3-9][0-9]{9}$/.test(n)) return "+86" + n;
+  return /^\+[1-9][0-9]{7,14}$/.test(n) ? n : "";
 }

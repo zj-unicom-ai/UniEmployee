@@ -4,6 +4,7 @@ import re
 import secrets
 import time
 from contextlib import closing
+from dataclasses import dataclass
 from threading import Lock
 
 import httpx
@@ -17,6 +18,16 @@ router = APIRouter(prefix="/api/auth/mobile")
 _pending = {}
 _sent = {}
 _lock = Lock()
+
+
+@dataclass(repr=False)
+class Challenge:
+    phone: str
+    code: str
+    expires: float
+    revision: str | None
+    attempts: int = 5
+    sent: bool = False
 
 
 class Mobile(BaseModel):
@@ -33,30 +44,48 @@ def normalize(value):
     return phone
 
 
+def registration(user):
+    with closing(catalog._conn()) as con:
+        return con.execute("SELECT phone,revision FROM verified_mobiles WHERE user_id=? AND tenant=?",
+                           (user["id"], user["tenant_id"])).fetchone()
+
+
 @router.get("")
 def status(user=Depends(auth.get_current_user)):
-    with closing(catalog._conn()) as con:
-        row = con.execute("SELECT phone FROM verified_mobiles WHERE user_id=? AND tenant=?",
-                          (user["id"], user["tenant_id"])).fetchone()
-    return {"suffix": row["phone"][-4:] if row else "",
+    row = registration(user)
+    pending = bool(row and row["revision"].startswith("pending:"))
+    return {"suffix": row["phone"][-4:] if row and not pending else "",
+            "pending_suffix": row["phone"][-4:] if pending else "",
             "enabled": bool(os.getenv("SMS_URL") and os.getenv("SMS_TOKEN"))}
+
+
+def clear_challenge(tenant, uid):
+    with _lock:
+        _pending.pop((tenant, uid), None)
+
+
+def generate_code():
+    return f"{secrets.randbelow(1000000):06d}"
 
 
 @router.post("/send")
 async def send(body: Mobile, user=Depends(auth.get_current_user)):
     phone = normalize(body.phone)
     key = (user["tenant_id"], user["id"])
+    row = registration(user)
+    if row and (row["phone"] != phone or not row["revision"].startswith("pending:")):
+        raise HTTPException(409, "请核对预留手机号或联系管理员重置")
     token = os.getenv("SMS_TOKEN")
     if not token or not os.getenv("SMS_URL"):
         raise HTTPException(503, "尚未配置短信服务")
     now = time.monotonic()
-    code = f"{secrets.randbelow(1000000):06d}"
+    code = generate_code()
     with _lock:
         for k in list(_sent):
             if now - _sent[k][-1] >= 3600:
                 del _sent[k]
         for k in list(_pending):
-            if _pending[k][2] <= now:
+            if _pending[k].expires <= now:
                 del _pending[k]
         for k in (key, phone):
             times = [t for t in _sent.get(k, []) if now - t < 3600]
@@ -65,8 +94,8 @@ async def send(body: Mobile, user=Depends(auth.get_current_user)):
             _sent[k] = times
         for k in (key, phone):
             _sent[k].append(now)
-        challenge = [phone, code, now + 300, 5]
-        _pending.pop(key, None)
+        challenge = Challenge(phone, code, now + 300, row["revision"] if row else None)
+        _pending[key] = challenge
     try:
         async with httpx.AsyncClient(trust_env=False, timeout=8) as client:
             response = await client.post(trusted_url("SMS_URL"),
@@ -76,7 +105,7 @@ async def send(body: Mobile, user=Depends(auth.get_current_user)):
     except Exception:
         raise HTTPException(503, "短信发送失败") from None
     with _lock:
-        _pending[key] = challenge
+        challenge.sent = True
     return {"ok": True}
 
 
@@ -87,17 +116,21 @@ def verify(body: Mobile, user=Depends(auth.get_current_user)):
     code = body.code.get_secret_value()
     with _lock:
         item = _pending.get(key)
-        if not item or item[2] <= time.monotonic():
+        if not item or not item.sent or item.expires <= time.monotonic():
             raise HTTPException(400, "请重新获取验证码")
-        item[3] -= 1
-        valid = item[0] == phone and re.fullmatch("[0-9]{6}", code) and secrets.compare_digest(item[1], code)
-        if valid or not item[3]:
+        item.attempts -= 1
+        valid = item.phone == phone and re.fullmatch("[0-9]{6}", code) and secrets.compare_digest(item.code, code)
+        if valid or not item.attempts:
             del _pending[key]
         if not valid:
             raise HTTPException(400, "验证码无效")
     with transaction() as con:
-        result = con.execute("INSERT INTO verified_mobiles(tenant,user_id,phone,revision) "
-                             "VALUES(?,?,?,?) ON CONFLICT DO NOTHING", (*key, phone, secrets.token_hex(16)))
+        if item.revision:
+            result = con.execute("UPDATE verified_mobiles SET revision=? WHERE tenant=? AND user_id=? AND phone=? AND revision=?",
+                                 ("confirmed:" + secrets.token_hex(16), *key, phone, item.revision))
+        else:
+            result = con.execute("INSERT INTO verified_mobiles(tenant,user_id,phone,revision) "
+                                 "VALUES(?,?,?,?) ON CONFLICT DO NOTHING", (*key, phone, secrets.token_hex(16)))
         if result.rowcount != 1:
             raise HTTPException(409, "已有绑定，请联系管理员核验")
     audit.log("create", "verified_mobile", user["id"], admin=user)

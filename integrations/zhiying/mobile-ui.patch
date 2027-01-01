@@ -1,6 +1,6 @@
 --- a/public/account.js
 +++ b/public/account.js
-@@ -3,10 +3,39 @@
+@@ -3,10 +3,40 @@
    const u = config.user;
    show(`<h2>我的账号</h2><h3>${esc(u.name)} · ${esc(u.username)}</h3><p>${esc(u.department)} / ${roleNames[u.role]}</p>
   <button id="logout" class="outline">退出登录</button>
@@ -10,16 +10,17 @@
   <label>新密码<input required type="password" name="password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="至少 10 位"></label>
   <button class="primary">修改密码并退出</button></form>`);
 +  const box = $("mobileStatus");
-+  api("mobile").then(({suffix,enabled}) => {
++  api("mobile").then(({suffix,enabled,pending_suffix}) => {
 +    if (suffix) {
 +      box.textContent = "已验证尾号 " + suffix + "。换号请联系管理员核验。";
 +      return;
 +    }
++    const hint = pending_suffix ? "预留尾号 " + pending_suffix + " · 待验证。" : "";
 +    if (!enabled) {
-+      box.textContent = "短信服务尚未启用";
++      box.textContent = hint + "短信服务尚未启用";
 +      return;
 +    }
-+    box.innerHTML = `<p>请在 UniEmployee 个人档案验证同一号码，用于匹配本人工单。</p>
++    box.innerHTML = `<p>${esc(hint)}请在 UniEmployee 个人档案验证同一号码，用于匹配本人工单。</p>
 +      <label>本人手机号<input type="tel" maxlength="16"></label>
 +      <button class="outline">发送验证码</button>
 +      <label>6 位验证码<input inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
@@ -40,3 +41,58 @@
    $("logout").onclick = async () => {
      await api("logout", {});
      window.accountChanged();
+@@ -19,6 +49,9 @@
+     location.reload();
+   };
+ }
++function mobileLabel(x) {
++  return x.phone_suffix ? "****" + x.phone_suffix + (x.phone_verified ? " · 已验证" : " · 待验证") : "未登记";
++}
+ async function usersPage() {
+   const users = await api("users");
+   if (location.hash !== "#users") return;
+@@ -29,7 +62,7 @@
+   $("accounts").innerHTML = users
+     .map(
+       (x) =>
+-        `<div class="keyrow"><div><b>${esc(x.name)}</b>　${esc(x.username)}</div><span>${esc(x.department)} · ${roleNames[x.role]}</span><span class="status ${x.enabled ? "s4" : ""}">${x.enabled ? "正常" : "已停用"}</span><button class="outline" ${x.id === config.user.id ? "disabled" : ""}>${x.id === config.user.id ? "当前账号" : "管理"}</button></div>`,
++        `<div class="keyrow"><div><b>${esc(x.name)}</b>　${esc(x.username)}<br><small>手机号 · ${esc(mobileLabel(x))}</small></div><span>${esc(x.department)} · ${roleNames[x.role]}</span><span class="status ${x.enabled ? "s4" : ""}">${x.enabled ? "正常" : "已停用"}</span><button class="outline">${x.id === config.user.id ? "维护手机号" : "管理"}</button></div>`,
+     )
+     .join("");
+   $("accounts")
+@@ -41,6 +74,9 @@
+   show(`<h2>${x.id ? "管理用户" : "新增用户"}</h2><p>停用、重置密码或变更部门与角色，会注销该用户的全部会话和个人密钥。</p>
+  <form id="editUser">
+  <label>登录账号<input name="username" required pattern="[a-zA-Z0-9_.\\-]{3,40}" placeholder="3 至 40 位英文字母、数字或 . _ -" value="${esc(x.username || "")}" ${x.id ? "readonly" : ""}></label>
++ <label>手机号${x.id ? " · " + esc(mobileLabel(x)) : ""}<input name="phone" type="tel" maxlength="16" placeholder="${x.id ? "留空保持原号码" : "选填，需本人验证"}"></label>
++ ${x.phone_suffix ? '<label><input type="checkbox" name="clearPhone">清除手机号绑定</label>' : ""}
++ <p>修改或清除后原验证失效。新号码需在「我的账号」验证。</p>
+  <label>姓名<input name="name" required maxlength="40" value="${esc(x.name || "")}"></label>
+  <label>部门<input list="orgs" name="department" required maxlength="40" value="${esc(x.department || "")}"></label><datalist id="orgs">${options()}</datalist>
+  <label>角色<select name="role">${Object.entries(roleNames)
+@@ -58,11 +94,24 @@
+  ${x.id ? '<label>状态<select name="enabled"><option value="1">正常</option><option value="0" ' + (!x.enabled ? "selected" : "") + ">停用</option></select></label>" : ""}
+  <label>${x.id ? "重置密码（留空不修改）" : "初始密码"}<input type="password" autocomplete="new-password" name="password" minlength="10" maxlength="128" placeholder="至少 10 位" ${x.id ? "" : "required"}></label>
+  <button class="primary">保存用户</button></form>`);
++  if (x.id === config.user.id) {
++    for (const input of $("editUser").elements) {
++      if (input.name && !["phone","clearPhone"].includes(input.name)) input.disabled = true;
++    }
++  }
+   $("editUser").onsubmit = async (e) => {
+     e.preventDefault();
+     const u = Object.fromEntries(new FormData(e.target));
+     if (!u.password) delete u.password;
+-    await api("users", { ...u, id: x.id, enabled: u.enabled !== "0" });
++    if (u.clearPhone) u.phone = "";
++    else if (!u.phone.trim()) delete u.phone;
++    delete u.clearPhone;
++    if (x.phone_suffix && u.phone !== undefined && !confirm("确认修改或清除手机号？原验证将失效。")) return;
++    if (x.id === config.user.id && u.phone === undefined) return notify("请输入手机号或选择清除绑定");
++    try {
++      await api("users", { username:x.username, name:x.name, department:x.department, role:x.role,
++        ...u, id:x.id, enabled:u.enabled !== "0" });
++    } catch (err) { return notify(err.message); }
+     $("side").close();
+     notify("用户信息已保存");
+     await usersPage();

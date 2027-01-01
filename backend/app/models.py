@@ -43,6 +43,7 @@ class ChangePwdIn(BaseModel):
 
 
 class UserCreateIn(BaseModel):
+    phone: str = ""
     username: str
     password: str
     role: str = "user"
