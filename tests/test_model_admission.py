@@ -82,3 +82,17 @@ def test_openai_compatible_model_gets_provider_request_timeout(monkeypatch):
     compiler._init_model("openai:provider-model")
     assert seen["timeout"] == 37
     assert seen["api_key"] == "test-key"
+
+
+def test_custom_model_name_with_openai_prefix_builds_chat_openai(monkeypatch):
+    """自定义模型名 langchain 推断不出供应方，openai: 前缀须显式指定 provider。"""
+    from app import compiler
+    from app.catalog import ai_models
+
+    monkeypatch.setattr(ai_models, "resolve_runtime_model", lambda model: {
+        "base_model": "codex/gpt-6-luna", "api_key": "local",
+        "api_domain": "http://127.0.0.1:3425/v1",
+    })
+    model = compiler._init_model("openai:codex/gpt-6-luna")
+    assert type(model).__name__ == "ChatOpenAI"
+    assert model.openai_api_base == "http://127.0.0.1:3425/v1"
