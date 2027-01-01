@@ -1,0 +1,205 @@
+// 知应企业身份委托。只开放本人只读工单，不授予队列或写入权限。
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+const issuer = "uniemployee";
+const audience = "zhiying-enterprise";
+const kinds = new Set(["employee_number", "phone_number", "platform_user_id"]);
+const validText = (v, max) =>
+  typeof v === "string" && v.length > 0 && v.length <= max && !/[\x00-\x1f\x7f]/.test(v);
+
+function validIdentity(x, tenants) {
+  if (!x || !tenants.has(x.tenant) || !validText(x.issuer, 200) || !kinds.has(x.kind))
+    return false;
+  const patterns = {
+    employee_number: /^[A-Za-z0-9._-]{1,80}$/,
+    phone_number: /^\+[1-9][0-9]{7,14}$/,
+    platform_user_id: /^[A-Za-z0-9_-]{1,100}$/,
+  };
+  return typeof x.value === "string" && patterns[x.kind].test(x.value);
+}
+
+// 单租户服务默认归属唯一租户。多租户服务要求知应管理员登记账号归属。
+function belongsToTenant(db, tenants, accountId, tenant) {
+  if (!tenants.has(tenant)) return false;
+  const row = db.prepare("SELECT tenant FROM enterprise_account_tenants WHERE account_id=?").get(accountId);
+  return row ? row.tenant === tenant : tenants.size === 1;
+}
+
+export function installEnterpriseRoutes(app, db, env = process.env) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS enterprise_identities(
+      tenant TEXT NOT NULL, issuer TEXT NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL,
+      account_id INTEGER NOT NULL REFERENCES users(id),
+      PRIMARY KEY(tenant,issuer,kind,value),
+      UNIQUE(tenant,issuer,kind,account_id));
+    CREATE TABLE IF NOT EXISTS enterprise_account_tenants(
+      account_id INTEGER PRIMARY KEY REFERENCES users(id), tenant TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS enterprise_nonces(
+      jti TEXT PRIMARY KEY, expires INTEGER NOT NULL);
+  `);
+  const tenants = new Set((env.ZHIYING_DELEGATION_TENANTS || "").split(",").map(s => s.trim()).filter(Boolean));
+  const secret = env.ZHIYING_DELEGATION_SECRET || "";
+  const consume = db.prepare("INSERT OR IGNORE INTO enterprise_nonces(jti,expires) VALUES(?,?)");
+  const prune = db.prepare("DELETE FROM enterprise_nonces WHERE expires<=?");
+
+  function verify(req, purpose, directory = false) {
+    const key = directory ? env.ZHIYING_DIRECTORY_SECRET || "" : secret;
+    const aud = directory ? "zhiying-directory" : audience;
+    if (Buffer.byteLength(key) < 32 || !tenants.size ||
+        (directory && key === secret)) return null;
+    try {
+      const token = req.get("Authorization")?.match(/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/)?.[1];
+      if (!token || token.length > 4096) return null;
+      const [head, body, sig] = token.split(".");
+      const header = JSON.parse(Buffer.from(head, "base64url").toString());
+      if (header.alg !== "HS256" || header.typ !== "JWT") return null;
+      const expected = createHmac("sha256", key).update(head + "." + body).digest();
+      const provided = Buffer.from(sig, "base64url");
+      if (provided.toString("base64url") !== sig || provided.length !== expected.length ||
+          !timingSafeEqual(expected, provided)) return null;
+      const c = JSON.parse(Buffer.from(body, "base64url").toString());
+      const now = Math.floor(Date.now() / 1000);
+      if (c.iss !== issuer || c.aud !== aud || c.purpose !== purpose ||
+          !Number.isInteger(c.iat) || !Number.isInteger(c.exp) ||
+          c.iat > now + 5 || c.exp <= now || c.exp <= c.iat || c.exp - c.iat > 30 ||
+          typeof c.jti !== "string" || !/^[a-f0-9]{32}$/.test(c.jti) ||
+          !tenants.has(c.tenant)) return null;
+      if (purpose !== "directory:list" &&
+          (!validIdentity(c.identity, tenants) || c.identity.tenant !== c.tenant)) return null;
+      prune.run(now);
+      if (!consume.run(c.jti, c.exp).changes) return null;
+      return c;
+    } catch {
+      return null;
+    }
+  }
+
+  function authorize(req, purpose) {
+    const c = verify(req, purpose);
+    if (!c || (purpose !== "resolve" && !/^[1-9][0-9]*$/.test(c.account_id || ""))) return null;
+    const i = c.identity;
+    const account = db.prepare(`SELECT u.id,u.username,u.name,u.department,u.enabled
+      FROM enterprise_identities i JOIN users u ON u.id=i.account_id
+      WHERE i.tenant=? AND i.issuer=? AND i.kind=? AND i.value=?`)
+      .get(i.tenant, i.issuer, i.kind, i.value);
+    return account?.enabled && belongsToTenant(db, tenants, account.id, i.tenant) &&
+      (purpose === "resolve" || String(account.id) === c.account_id) ? account : null;
+  }
+
+  const denied = res => res.status(403).json({ error: "企业身份未获授权" });
+  app.get("/api/enterprise/directory", (req, res) => {
+    const c = verify(req, "directory:list", true);
+    if (!c) return denied(res);
+    res.json(db.prepare(`SELECT i.*,u.username,u.name FROM enterprise_identities i
+      JOIN users u ON u.id=i.account_id WHERE i.tenant=? ORDER BY i.issuer,i.kind,i.value`).all(c.tenant));
+  });
+  app.post("/api/enterprise/directory", (req, res) => {
+    const c = verify(req, "directory:create", true);
+    if (!c) return denied(res);
+    if (!/^[1-9][0-9]*$/.test(c.account_id || "") || !Number.isSafeInteger(Number(c.account_id)))
+      return res.status(400).json({ error: "知应账号编号无效" });
+    if (!db.prepare("SELECT id FROM users WHERE id=? AND enabled=1").get(c.account_id))
+      return res.status(404).json({ error: "知应账号不存在或已停用" });
+    const i = c.identity;
+    if (!belongsToTenant(db, tenants, c.account_id, c.tenant)) return denied(res);
+    const result = db.prepare(`INSERT OR IGNORE INTO enterprise_identities
+      (tenant,issuer,kind,value,account_id) VALUES(?,?,?,?,?)`)
+      .run(i.tenant, i.issuer, i.kind, i.value, c.account_id);
+    if (!result.changes) return res.status(409).json({ error: "映射已存在，请先删除旧映射" });
+    res.status(201).json({ ok: true });
+  });
+  app.delete("/api/enterprise/directory", (req, res) => {
+    const c = verify(req, "directory:delete", true);
+    if (!c) return denied(res);
+    const i = c.identity;
+    const result = db.prepare("DELETE FROM enterprise_identities WHERE tenant=? AND issuer=? AND kind=? AND value=?")
+      .run(i.tenant, i.issuer, i.kind, i.value);
+    res.json({ removed: Boolean(result.changes) });
+  });
+  app.get("/api/enterprise/resolve", (req, res) => {
+    const u = authorize(req, "resolve");
+    if (!u) return denied(res);
+    res.json({ id: String(u.id), username: u.username, name: u.name, department: u.department });
+  });
+  app.get("/api/enterprise/tickets", (req, res) => {
+    const u = authorize(req, "tickets");
+    if (!u) return denied(res);
+    const rows = db.prepare(
+      "SELECT id,title,status,department,updated FROM tickets WHERE owner_id=? ORDER BY updated DESC,id DESC",
+    ).all(u.id);
+    res.json(rows);
+  });
+  app.get("/api/enterprise/tickets/:id", (req, res) => {
+    const u = authorize(req, "ticket");
+    if (!u) return denied(res);
+    if (!/^[1-9][0-9]{0,14}$/.test(req.params.id)) return res.sendStatus(404);
+    const row = db.prepare(
+      "SELECT id,title,status,department,updated,description,history FROM tickets WHERE id=? AND owner_id=?",
+    ).get(req.params.id, u.id);
+    if (!row) return res.sendStatus(404);
+    res.json({ ...row, history: JSON.parse(row.history) });
+  });
+  return { tenants };
+}
+
+export function installEnterpriseDirectory(app, db, { tenants }) {
+  const admin = (req, res, next) =>
+    !req.personal && req.user?.role === "admin" ? next() :
+      res.status(403).json({ error: "需要登录管理员账号" });
+  app.get("/api/enterprise-accounts", admin, (_req, res) => {
+    res.json(db.prepare("SELECT * FROM enterprise_account_tenants ORDER BY tenant,account_id").all());
+  });
+  app.post("/api/enterprise-accounts", admin, (req, res) => {
+    const { account_id, tenant } = req.body || {};
+    if (!Number.isSafeInteger(account_id) || account_id < 1 || !tenants.has(tenant))
+      return res.status(400).json({ error: "账号或租户无效" });
+    if (!db.prepare("SELECT id FROM users WHERE id=? AND enabled=1").get(account_id))
+      return res.status(404).json({ error: "知应账号不存在或已停用" });
+    const result = db.prepare("INSERT OR IGNORE INTO enterprise_account_tenants(account_id,tenant) VALUES(?,?)")
+      .run(account_id, tenant);
+    if (!result.changes) return res.status(409).json({ error: "账号已登记租户" });
+    res.status(201).json({ ok: true });
+  });
+  app.delete("/api/enterprise-accounts", admin, (req, res) => {
+    const { account_id, tenant } = req.body || {};
+    if (!Number.isSafeInteger(account_id) || account_id < 1 || !tenants.has(tenant))
+      return res.status(400).json({ error: "账号或租户无效" });
+    db.exec("BEGIN");
+    try {
+      const result = db.prepare("DELETE FROM enterprise_account_tenants WHERE account_id=? AND tenant=?")
+        .run(account_id, tenant);
+      if (result.changes)
+        db.prepare("DELETE FROM enterprise_identities WHERE account_id=? AND tenant=?").run(account_id, tenant);
+      db.exec("COMMIT");
+      res.json({ removed: Boolean(result.changes) });
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+  });
+  app.get("/api/enterprise-directory", admin, (_req, res) => {
+    res.json(db.prepare("SELECT * FROM enterprise_identities ORDER BY tenant,issuer,kind,value").all());
+  });
+  app.post("/api/enterprise-directory", admin, (req, res) => {
+    const x = req.body;
+    if (!validIdentity(x, tenants) || !Number.isSafeInteger(x.account_id) || x.account_id < 1)
+      return res.status(400).json({ error: "身份映射格式无效或租户未启用" });
+    if (!db.prepare("SELECT id FROM users WHERE id=? AND enabled=1").get(x.account_id))
+      return res.status(404).json({ error: "知应账号不存在或已停用" });
+    if (!belongsToTenant(db, tenants, x.account_id, x.tenant))
+      return res.status(403).json({ error: "知应账号不属于该租户" });
+    const result = db.prepare(
+      "INSERT OR IGNORE INTO enterprise_identities(tenant,issuer,kind,value,account_id) VALUES(?,?,?,?,?)",
+    ).run(x.tenant, x.issuer, x.kind, x.value, x.account_id);
+    if (!result.changes) return res.status(409).json({ error: "映射已存在，请先删除旧映射" });
+    res.status(201).json({ ok: true });
+  });
+  app.delete("/api/enterprise-directory", admin, (req, res) => {
+    const x = req.body;
+    if (!validIdentity(x, tenants)) return res.status(400).json({ error: "身份映射格式无效" });
+    const result = db.prepare(
+      "DELETE FROM enterprise_identities WHERE tenant=? AND issuer=? AND kind=? AND value=?",
+    ).run(x.tenant, x.issuer, x.kind, x.value);
+    res.json({ removed: Boolean(result.changes) });
+  });
+}

@@ -35,12 +35,23 @@ def create_app(base, secret, bindings, audiences, *, managed=False):
     def resolve(request, route):
         principal = verifier.verify(request.headers.get(HEADER), audiences.get(route))
         entry = bindings(principal) if managed else bindings().get(principal)
-        if not entry or not entry.get("username") or not entry.get("token"):
+        if not entry or not (entry.get("identity") or (entry.get("username") and entry.get("token"))):
             raise PermissionError
         return principal, entry
 
     async def query(request, route, tool=None, arguments=None):
         principal, entry = resolve(request, route)
+        if entry.get("identity"):
+            from app.connectors import enterprise
+
+            purpose = "tickets" if route == "rest" or tool == "list_service_tickets" else "ticket"
+            try:
+                return await enterprise.request(
+                    entry["identity"], purpose, entry["id"],
+                    (arguments or {}).get("id") if purpose == "ticket" else None,
+                )
+            except (ValueError, httpx.HTTPError):
+                raise PermissionError("知应企业授权不可用。") from None
         async with httpx.AsyncClient(
             headers={"Authorization": "Bearer " + entry["token"]},
             trust_env=False,

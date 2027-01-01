@@ -74,7 +74,8 @@ def _visible_oauth_connectors(context: AuthContext) -> dict[str, dict]:
             if not connector:
                 continue
             connector_config = connector.get("config") or {}
-            auth_methods = ["zhiying"] if connector_config.get("auth_type") == uniconnect.MODE else []
+            auth_methods = (["enterprise"] if connector_config.get("auth_type") == uniconnect.ENTERPRISE
+                            else ["zhiying"] if connector_config.get("auth_type") == uniconnect.MODE else [])
             if connector_config.get("auth_type") == uniconnect.GENERIC:
                 auth_methods.append("managed")
             if oauth.is_oauth_config(connector_config):
@@ -107,7 +108,8 @@ def _visible_oauth_connectors(context: AuthContext) -> dict[str, dict]:
         if not connector:
             continue
         connector_config = connector.get("config") or {}
-        auth_methods = ["zhiying"] if connector_config.get("auth_type") == uniconnect.MODE else []
+        auth_methods = (["enterprise"] if connector_config.get("auth_type") == uniconnect.ENTERPRISE
+                        else ["zhiying"] if connector_config.get("auth_type") == uniconnect.MODE else [])
         if connector_config.get("auth_type") == uniconnect.GENERIC:
             auth_methods.append("managed")
         if oauth.is_oauth_config(connector_config):
@@ -163,6 +165,18 @@ async def list_my_connectors(context: AuthContext = Depends(auth.get_auth_contex
                 item["key_url"] = uniconnect.trusted_url(name) + "/#agent"
             except oauth.OAuthError:
                 status["status"] = "reauthorization_required"
+        if "enterprise" in item["auth_methods"]:
+            from app.connectors import enterprise
+
+            try:
+                enterprise.identity(context.user_id, context.tenant_id)
+                if status["status"] == "disconnected":
+                    status["status"] = "available"
+                elif status["status"] == "enterprise_suspended":
+                    status["status"] = "reauthorization_required"
+            except oauth.OAuthError:
+                status["status"] = "reauthorization_required"
+            item["automatic"] = True
         client_status = oauth.oauth_client_status(connector_id) if "oauth" in item["auth_methods"] else {}
         items.append({
             **item,
@@ -234,7 +248,8 @@ async def get_connector_oauth_app(
         callback_url = None
     return {**client, "callback_url": callback_url,
             "managed_rest": (connector.get("config") or {}).get("auth_type") == uniconnect.GENERIC,
-            "managed_desk": (connector.get("config") or {}).get("auth_type") == uniconnect.MODE,
+            "managed_desk": (connector.get("config") or {}).get("auth_type") in (uniconnect.MODE, uniconnect.ENTERPRISE),
+            "managed_enterprise": (connector.get("config") or {}).get("auth_type") == uniconnect.ENTERPRISE,
             "oauth_enabled": oauth.is_oauth_config(connector.get("config") or {})}
 
 
@@ -299,6 +314,21 @@ async def connect_personal_access_token(
     }
 
 
+async def _prepare_enterprise(connector_id, context):
+    config = (catalog.get_connector(connector_id) or {}).get("config") or {}
+    if config.get("auth_type") != uniconnect.ENTERPRISE:
+        return
+    from app.connectors import enterprise
+
+    key = (connector_id, context.user_id, context.tenant_id)
+    try:
+        await enterprise.ensure(key)
+    except Exception as exc:
+        enterprise.suspend(key)
+        enterprise.prepare_error(exc)
+        raise HTTPException(409, "企业身份匹配失败，请联系管理员检查知应账号映射。") from None
+
+
 @router.get("/{connector_id}/tools")
 async def discover_connector_tools(
     connector_id: str,
@@ -306,6 +336,7 @@ async def discover_connector_tools(
 ):
     if connector_id not in _visible_oauth_connectors(context):
         raise HTTPException(404, "没有找到当前用户可用的连接器。")
+    await _prepare_enterprise(connector_id, context)
     status = oauth.connection_status(connector_id, context.user_id, context.tenant_id)
     if not oauth.runtime_connection_usable(status):
         raise HTTPException(409, "请先连接该 MCP 服务账号。")
@@ -337,6 +368,7 @@ async def test_connector_tool(
 ):
     if connector_id not in _visible_oauth_connectors(context):
         raise HTTPException(404, "没有找到当前用户可用的连接器。")
+    await _prepare_enterprise(connector_id, context)
     status = oauth.connection_status(connector_id, context.user_id, context.tenant_id)
     if not oauth.runtime_connection_usable(status):
         raise HTTPException(409, "请先连接该 MCP 服务账号。")
@@ -387,6 +419,7 @@ async def invoke_assigned_connector_tool(
     config = connector.get("config") or {}
     if not oauth.uses_user_credentials(config):
         raise HTTPException(409, "该连接器尚未支持桌面端远程授权调用。")
+    await _prepare_enterprise(connector_id, context)
     status = oauth.connection_status(connector_id, context.user_id, context.tenant_id)
     if not oauth.runtime_connection_usable(status):
         raise HTTPException(409, "请先在个人连接器页面完成授权。")
@@ -444,6 +477,9 @@ async def disconnect_connector_oauth(
     context: AuthContext = Depends(auth.get_auth_context),
 ):
     # Deletion is scoped by credential ownership, independent of current grants.
+    config = (catalog.get_connector(connector_id) or {}).get("config") or {}
+    if config.get("auth_type") == uniconnect.ENTERPRISE:
+        raise HTTPException(409, "企业连接器由管理员管理，无需个人解绑。")
     managed = uniconnect.binding((connector_id, context.user_id, context.tenant_id))
     removed = oauth.disconnect(connector_id, context.user_id, context.tenant_id)
     if removed:
@@ -485,6 +521,111 @@ async def desk_settings(admin: dict = Depends(auth.require_admin)):
         raise HTTPException(422, str(exc)) from None
 
 
+class EnterpriseResetInput(BaseModel):
+    user_id: str = Field(min_length=1, max_length=100)
+
+
+@router.post("/{connector_id}/enterprise/reset")
+async def reset_enterprise(connector_id: str, body: EnterpriseResetInput, admin: dict = Depends(auth.require_admin)):
+    tenant = admin["tenant_id"]
+    user = catalog.get_user(body.user_id)
+    config = (catalog.get_connector(connector_id) or {}).get("config") or {}
+    if config.get("auth_type") != uniconnect.ENTERPRISE or not user or user["tenant_id"] != tenant:
+        raise HTTPException(404, "当前租户的企业连接器或用户不存在。")
+    key = (connector_id, body.user_id, tenant)
+    with uniconnect.transaction() as con:
+        uniconnect.detach(con, uniconnect.WHERE, key)
+        con.execute("DELETE FROM connector_oauth_connections WHERE " + uniconnect.WHERE, key)
+    await uniconnect.drain()
+    await _invalidate_connector_runtime(connector_id, body.user_id)
+    audit.log("reset", "zhiying_enterprise_grant", connector_id, admin=admin)
+    return {"ok": True}
+
+
+class EnterpriseDirectoryInput(BaseModel):
+    value: str = Field(min_length=1, max_length=100)
+    account_id: int = Field(gt=0, le=9007199254740991)
+
+
+class EnterpriseDirectoryDelete(BaseModel):
+    value: str = Field(min_length=1, max_length=100)
+
+
+async def _directory(admin, action, value=None, account_id=None):
+    from app.connectors import enterprise
+
+    try:
+        return await enterprise.directory(admin["tenant_id"], action, value, account_id)
+    except oauth.OAuthError as exc:
+        raise HTTPException(422, str(exc)) from None
+    except Exception as exc:
+        enterprise.prepare_error(exc)
+        raise HTTPException(502, "知应身份目录暂不可用，请检查服务配置。") from None
+
+
+@router.get("/managed/zhiying/directory")
+async def list_enterprise_directory(admin: dict = Depends(auth.require_admin)):
+    return await _directory(admin, "list")
+
+
+@router.post("/managed/zhiying/directory")
+async def create_enterprise_directory(body: EnterpriseDirectoryInput, admin: dict = Depends(auth.require_admin)):
+    result = await _directory(admin, "create", body.value, body.account_id)
+    audit.log("create", "zhiying_enterprise_mapping", admin=admin)
+    return result
+
+
+class EnterpriseDirectoryImport(BaseModel):
+    entries: list[EnterpriseDirectoryInput] = Field(min_length=1, max_length=200)
+
+
+@router.post("/managed/zhiying/directory/import")
+async def import_enterprise_directory(body: EnterpriseDirectoryImport, admin: dict = Depends(auth.require_admin)):
+    import asyncio
+    from app.connectors import enterprise
+
+    # 先校验整批格式，避免明显错误导致部分写入。
+    try:
+        values = [enterprise._value(enterprise.source()[0], row.value) for row in body.entries]
+    except oauth.OAuthError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if len(set(values)) != len(values) or len({row.account_id for row in body.entries}) != len(values):
+        raise HTTPException(422, "导入中存在重复身份或知应账号。")
+    semaphore = asyncio.Semaphore(5)
+
+    async def save(index, row):
+        async with semaphore:
+            try:
+                await enterprise.directory(admin["tenant_id"], "create", row.value, row.account_id)
+                return None
+            except oauth.OAuthError as exc:
+                return {"row": index + 1, "error": str(exc)}
+            except Exception:
+                return {"row": index + 1, "error": "知应目录暂不可用。"}
+
+    tasks = [asyncio.create_task(save(i, row)) for i, row in enumerate(body.entries)]
+    _, pending = await asyncio.wait(tasks, timeout=45)
+    for task in pending:
+        task.cancel()
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
+    results = [
+        {"row": i + 1, "error": "请求超时，请核对目录后重试。"} if task in pending else task.result()
+        for i, task in enumerate(tasks)
+    ]
+    failures = [item for item in results if item]
+    audit.log("import", "zhiying_enterprise_mapping", admin=admin,
+              after={"created": len(results) - len(failures), "failed": len(failures)})
+    return {"created": len(results) - len(failures), "failures": failures}
+
+
+@router.delete("/managed/zhiying/directory")
+async def delete_enterprise_directory(body: EnterpriseDirectoryDelete, admin: dict = Depends(auth.require_admin)):
+    result = await _directory(admin, "delete", body.value)
+    audit.log("delete", "zhiying_enterprise_mapping", admin=admin)
+    return result
+
+
 @router.get("/managed/providers")
 async def managed_providers(admin: dict = Depends(auth.require_admin)):
     from app.connectors.providers import profiles
@@ -518,6 +659,8 @@ async def _bind(connector_id, body, context, method):
     key = (connector_id, context.user_id, context.tenant_id)
     token = body.token.get_secret_value().strip()
     try:
+        if (catalog.get_connector(connector_id) or {}).get("config", {}).get("auth_type") == uniconnect.ENTERPRISE:
+            raise oauth.OAuthError("企业连接器无需个人绑定。")
         if body.confirm_id is None:
             profile = uniconnect.profile_for(connector_id)
             return {"account": await profile.inspect(token) if profile else await uniconnect.inspect_key(token)}

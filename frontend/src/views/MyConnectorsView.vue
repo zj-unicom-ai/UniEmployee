@@ -92,6 +92,7 @@
             <h3>你的账号</h3>
             <span>{{ selected.connected_at ? `已连接 ${formatDate(selected.connected_at)}` : '每位成员使用自己的账号登录' }}</span>
           </div>
+          <n-alert v-if="selected.automatic" type="info">企业身份自动匹配，无需个人绑定。匹配失败时请联系管理员检查身份目录。</n-alert>
           <div v-if="selected.scopes" class="account-meta">授权范围：{{ selected.scopes }}</div>
           <n-space v-if="isManaged(selected)" vertical>
             <div v-if="selected.account">已绑定 {{ [selected.account.name, selected.account.username, selected.account.department].filter(Boolean).join(' · ') }}</div>
@@ -131,7 +132,7 @@
               @click="connectWithToken(selected)"
             >验证并连接</n-button>
             <n-button
-              v-if="selected.has_credentials"
+              v-if="selected.has_credentials && !selected.automatic"
               quaternary
               type="error"
               :loading="busyId === selected.id + ':disconnect'"
@@ -283,7 +284,7 @@ const testTool = ref(null)
 const testArguments = ref('{}')
 
 function canUseTools(item) {
-  return !item.access_revoked && ['connected', 'refresh_required'].includes(item.status)
+  return !item.access_revoked && (['connected', 'refresh_required'].includes(item.status) || (item.automatic && item.status === 'available'))
 }
 
 function openToolTest(tool) {
@@ -303,9 +304,9 @@ const notice = computed(() => {
 function statusLabel(item) {
   if (item.access_revoked) return '待清理凭据'
   if (item.status === 'connected') return ['github_pat', 'personal_access_token'].includes(item.credential_type) ? 'PAT 已连接' : '已连接'
-  if (item.status === 'available') return '无需个人登录'
+  if (item.status === 'available') return item.automatic ? '使用时自动匹配' : '无需个人登录'
   if (item.status === 'refresh_required') return '调用时自动续期'
-  if (item.status === 'reauthorization_required') return '需要重新授权'
+  if (item.status === 'reauthorization_required') return item.automatic ? '请管理员检查授权' : '需要重新授权'
   return '未连接'
 }
 

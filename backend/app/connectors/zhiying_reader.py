@@ -9,7 +9,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 LIST = "desk-list-service-tickets"
 REST = "desk-rest"
-FAILED = "知应工单查询未成功，无法确认工单数量。请检查个人绑定和连接器状态后重试。"
+FAILED = "知应工单查询未成功，无法确认工单数量。请检查连接器授权和账号映射后重试。"
 
 
 def list_answer(message: ToolMessage) -> str:
