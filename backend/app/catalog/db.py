@@ -55,7 +55,7 @@ def init():
     CREATE TABLE IF NOT EXISTS tools(
       id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT, source TEXT, needs_approval TEXT);
     CREATE TABLE IF NOT EXISTS knowledge_bases(
-      id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT, ragflow_dataset_id TEXT);
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT, weknora_kb_id TEXT);
     CREATE TABLE IF NOT EXISTS sops(
       id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT, content TEXT);
     CREATE TABLE IF NOT EXISTS connectors(
@@ -165,7 +165,7 @@ def init():
     _migrate_must_change_password(con)
     _migrate_remove_refund_gate(con)
     _migrate_subagents(con)
-    _migrate_ragflow_datasets(con)
+    _migrate_weknora_datasets(con)
     _migrate_retire_kb_entries(con)
     _migrate_user_org(con)
     _migrate_user_identities(con)
@@ -269,15 +269,17 @@ def _migrate_must_change_password(con):
     con.commit()
 
 
-def _migrate_ragflow_datasets(con):
-    """knowledge_bases 补 ragflow_dataset_id（映射到 RAGFlow 中的 dataset id）。"""
-    if "ragflow_dataset_id" not in dblayer.table_columns(con, "knowledge_bases"):
-        con.execute("ALTER TABLE knowledge_bases ADD COLUMN ragflow_dataset_id TEXT")
+def _migrate_weknora_datasets(con):
+    """knowledge_bases 补 weknora_kb_id（映射到 WeKnora 中的 dataset id）。"""
+    con.execute("UPDATE tools SET description=? WHERE id='kb_search' AND description=?",
+                ("基于 WeKnora 混合检索知识库", "基于 RAGFlow 向量检索知识库"))
+    if "weknora_kb_id" not in dblayer.table_columns(con, "knowledge_bases"):
+        con.execute("ALTER TABLE knowledge_bases ADD COLUMN weknora_kb_id TEXT")
     con.commit()
 
 
 def _migrate_retire_kb_entries(con):
-    """旧本地知识条目表若存在则软退役；运行时知识统一来自 RAGFlow。"""
+    """旧本地知识条目表若存在则软退役；运行时知识统一来自 WeKnora。"""
     if not dblayer.table_exists(con, "kb_entries"):
         return
     if "deleted_at" not in dblayer.table_columns(con, "kb_entries"):

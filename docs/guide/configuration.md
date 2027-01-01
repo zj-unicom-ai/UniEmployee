@@ -108,6 +108,7 @@ PostgreSQL 模式下应用会自动创建/迁移 7 个业务库：`catalog`（�
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `AUTOMATIONS_DISABLED` | 空 | 置 `1` 跳过进程内调度器（cron 任务不再触发；事件入口仍可用）。调试或禁用定时能力时使用 |
+| `AUTOMATION_TIMEOUT_SEC` | `900` | 单次流式运行时限，单位秒，取正整数。超时标记失败，不自动重放 |
 | `AUTOMATION_EXECUTION_RETENTION_DAYS` | `90` | 自动化执行历史保留天数；过期的终态记录在应用启动时清理，至少为 1 天 |
 | `AUTOMATION_WEBHOOK_TOLERANCE_SECONDS` | `300` | Webhook HMAC 时间戳允许的最大前后偏差，范围 1–3600 秒；生产请求必须携带签名 |
 
@@ -132,13 +133,15 @@ PostgreSQL 模式下应用会自动创建/迁移 7 个业务库：`catalog`（�
 | `SANDBOX_CPU` / `SANDBOX_MEMORY` | `1` / `2Gi` | 单沙箱资源上限 |
 | `SANDBOX_MAX_CONCURRENT` | `20` | 单进程并发沙箱数上限（按会话计，超限抛错） |
 
-## 知识库（RAGFlow）
+## 知识库（WeKnora）
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `RAGFLOW_BASE_URL` | `http://localhost` | RAGFlow 服务地址 |
-| `RAGFLOW_API_KEY` | — | RAGFlow API Key（UI 的 API 页面创建） |
-| `RAGFLOW_DATASET_IDS` | 空 | 逗号分隔的 dataset id 白名单；留空则检索该 key 可见的全部数据集 |
+| `WEKNORA_MCP_URL` | 空 | WeKnora 无状态 HTTP MCP 完整地址，含 /mcp/ 端点路径 |
+| `WEKNORA_MCP_TOKEN` | 空 | 端点的 Bearer 令牌，需开放 list_knowledge_bases、search_knowledge |
+| `WEKNORA_KB_IDS` | 空 | 允许的知识库 ID，逗号分隔。留空禁用检索 |
+
+三项全空时禁用。容器部署需使用容器内可达的地址。升级步骤和任务执行时限见[能力配置与执行稳定性](capability-stability.md)。
 
 ## 运维杂项
 

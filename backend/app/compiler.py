@@ -8,6 +8,7 @@
 多员工：本文件是纯函数（spec 进、agent 出），新增员工只需加一个
 employees/*.yaml，编译层零改动。所有工具集中登记在 ALL_LOCAL_TOOLS。
 """
+import asyncio
 import re
 import sys
 import os
@@ -32,7 +33,7 @@ from app.tools.publish_tools import publish_briefing
 from app.tools.market_research import save_market_observation, save_market_judgement
 from app.tools.ppt_tools import generate_china_unicom_ppt
 from app.tools.doc_tools import generate_solution_doc
-from app.tools.wiki_tools import query_product_wiki, list_product_catalog
+from app.tools.wiki_tools import make_wiki_tools
 from app.workflows.refund import make_start_refund
 # 数据分析员工 SQL 工具集（从 Aix-DB 适配搬迁）
 from app.agent.analyst.tools.sql_tools import ANALYST_SQL_TOOLS
@@ -66,9 +67,6 @@ ALL_LOCAL_TOOLS = {
     "save_market_judgement": save_market_judgement,
     "generate_china_unicom_ppt": generate_china_unicom_ppt,
     "generate_solution_doc": generate_solution_doc,
-    # 兼容旧员工配置；实现已改为 RAGFlow 检索，不再读取本地 product-wiki。
-    "query_product_wiki": query_product_wiki,
-    "list_product_catalog": list_product_catalog,
     # 数据分析员工 SQL 工具集
     "sql_db_smart_search": ANALYST_SQL_TOOLS[0],
     "sql_db_table_schema": ANALYST_SQL_TOOLS[1],
@@ -127,44 +125,13 @@ def _fs_write_needs_approval(request) -> bool:
     return not normalized.startswith(MEMORY_PREFIX)
 
 def make_kb_search(spec: EmployeeSpec, user_id: str | None):
-    """按员工 / 用户视角动态生成 kb_search 工具（仅 RAGFlow 向量检索）。
-
-    运行时从 catalog 读取员工绑定的知识库及其 RAGFlow dataset 映射。
-    未配置 RAGFLOW_API_KEY 时返回提示信息，不回退本地检索。
-
-    数据分析专家（xiaoshu）特殊：当用户在数据源下拉选了某个知识库时，
-    streaming.py 会把 kb_id 注入到 analyst ContextVar，本工具读取该值，
-    非空时只检索这一个知识库；为空时检索员工绑定的全部知识库（兼容旧行为）。
-    """
-    from app import catalog
     from app import knowledge
 
     @tool
     def kb_search(query: str) -> str:
-        """【知识库检索】基于 RAGFlow 向量检索知识库。
+        """按关键词或业务问题混合检索员工已授权的知识库，返回片段和来源。"""
+        return knowledge.search(query, spec.id, user_id)
 
-        输入产品名、政策关键词或业务问题，返回最相关的知识片段。
-        未配置 RAGFLOW_API_KEY 时无法使用。
-        """
-        # xiaoshu 数据源选择：若用户选了某个知识库作为数据源，只检索该知识库
-        try:
-            from app.agent.analyst.tools.sql_tools import _kb_id_var
-            selected_kb_id = _kb_id_var.get()
-        except Exception:
-            selected_kb_id = ""
-
-        if selected_kb_id:
-            # 只检索选中的知识库：构造只含单个 kb 的 cfg
-            from app.catalog.resources import get_kb
-            kb = get_kb(selected_kb_id)
-            if not kb:
-                return f"错误: 选中的知识库 {selected_kb_id} 不存在或已删除"
-            cfg = {"kb_ragflow_datasets": {kb["id"]: kb.get("ragflow_dataset_id", "")}}
-        else:
-            # 默认：检索员工绑定的全部知识库
-            cfg = (catalog.get_effective_config(user_id, spec.id)
-                   if user_id else catalog.get_employee_config(spec.id)) or {}
-        return knowledge.search(query, cfg=cfg, top_k=3)
     return kb_search
 
 def _extract_skill_triggers(skill_md: str) -> str:
@@ -391,6 +358,8 @@ async def _assemble_tools(spec: EmployeeSpec, checkpointer=None,
         if name == "kb_search":
             # 按员工 / 用户视角动态生成检索工具（运行时读 catalog，不固化快照）
             tools.append(_guard_tool(make_kb_search(spec, user_id), "closure"))
+        elif name in {"query_product_wiki", "list_product_catalog"}:
+            tools.append(_guard_tool(make_wiki_tools(spec.id, user_id)[name], "local"))
         elif name == "start_refund":
             # 退款工具需注入运行时 checkpointer（支持后续 Point2 内层图 interrupt）
             tools.append(_guard_tool(make_start_refund(checkpointer, gateway=gateway), "closure"))
@@ -502,23 +471,25 @@ async def _assemble_tools(spec: EmployeeSpec, checkpointer=None,
             mcp_client = MultiServerMCPClient(servers)
             # 按 server 获取工具，保留 connector_id 归属；不能把多连接器
             # 汇总后用最后一个 name 判断，否则会把未绑定连接器的工具误放行。
-            server_tools = []
-            if len(servers) == 1:
-                server_name = next(iter(servers))
+            timeout = max(0.1, float(os.getenv("MCP_DISCOVERY_TIMEOUT_SEC", "10")))
+
+            async def discover(server_name):
                 try:
-                    mcp_tools = await mcp_client.get_tools(server_name=server_name)
-                except TypeError:
-                    # 兼容旧版/测试替身客户端不支持 server_name 参数。
-                    mcp_tools = await mcp_client.get_tools()
-                server_tools.extend((server_name, t) for t in mcp_tools)
-            else:
-                for server_name in servers:
-                    try:
-                        mcp_tools = await mcp_client.get_tools(server_name=server_name)
-                    except Exception as exc:
-                        print(f"[mcp] 连接器 {server_name} 初始化失败，已跳过：{type(exc).__name__}: {exc}")
-                        continue
-                    server_tools.extend((server_name, t) for t in mcp_tools)
+                    async with asyncio.timeout(timeout):
+                        try:
+                            found = await mcp_client.get_tools(server_name=server_name)
+                        except TypeError:
+                            if len(servers) != 1:
+                                raise
+                            # 旧客户端不支持 server_name，仅单连接器时能确定工具归属。
+                            found = await mcp_client.get_tools()
+                    return [(server_name, t) for t in found]
+                except Exception as exc:
+                    print(f"[mcp] 连接器 {server_name} 初始化失败，已跳过：{type(exc).__name__}")
+                    return []
+
+            groups = await asyncio.gather(*(discover(name) for name in servers))
+            server_tools = [entry for group in groups for entry in group]
             if gateway:
                 from app.mcp_gateway.policy import is_destructive_name
                 server_tools = [(server, tool) for server, tool in server_tools
@@ -580,7 +551,8 @@ async def _assemble_subagents(spec: EmployeeSpec, checkpointer, backend=None,
     for cfg in spec.subagents:
         tools, _ = await _assemble_tools(
             EmployeeSpec(
-                id=cfg["name"],
+                # 子代理名不是 catalog 身份，知识检索和审计归属父员工。
+                id=spec.id,
                 name=cfg.get("name", cfg["name"]),
                 role="",
                 model=spec.model,

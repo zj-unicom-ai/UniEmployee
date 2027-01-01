@@ -79,8 +79,8 @@ def test_production_asset_report_aggregates_sources_without_deleting(monkeypatch
     from app import paths
 
     monkeypatch.setenv("APP_ENV", "development")
-    monkeypatch.setenv("RAGFLOW_API_KEY", "")
-    monkeypatch.setenv("RAGFLOW_DATASET_IDS", "")
+    monkeypatch.setenv("WEKNORA_MCP_TOKEN", "")
+    monkeypatch.setenv("WEKNORA_KB_IDS", "")
     data = tmp_path / "data"
     datasets = tmp_path / "datasets"
     data.mkdir()
@@ -112,13 +112,13 @@ def test_production_asset_report_aggregates_sources_without_deleting(monkeypatch
     assert demo_csv.is_file() and nested_demo_csv.is_file()
 
 
-def test_ragflow_dataset_sources_are_reported_for_manual_review(monkeypatch):
+def test_weknora_dataset_sources_are_reported_for_manual_review(monkeypatch):
     monkeypatch.setenv("APP_ENV", "production")
-    monkeypatch.setenv("RAGFLOW_API_KEY", "do-not-log-this-key")
-    monkeypatch.setenv("RAGFLOW_DATASET_IDS", "dataset-1,dataset-2")
+    monkeypatch.setenv("WEKNORA_MCP_TOKEN", "do-not-log-this-key")
+    monkeypatch.setenv("WEKNORA_KB_IDS", "dataset-1,dataset-2")
     ontology.init()
 
     report = demo_isolation.inspect_production_assets()
 
-    assert any("RAGFlow" in item for item in report["manual_review"])
+    assert any("WeKnora" in item for item in report["manual_review"])
     assert "do-not-log-this-key" not in str(report)

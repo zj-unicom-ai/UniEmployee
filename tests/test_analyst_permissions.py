@@ -19,7 +19,7 @@ def _client(monkeypatch, user: dict) -> TestClient:
 def _seed_resources():
     con = _conn()
     con.execute(
-        "INSERT INTO knowledge_bases(id,name,description,ragflow_dataset_id) "
+        "INSERT INTO knowledge_bases(id,name,description,weknora_kb_id) "
         "VALUES(?,?,?,?)",
         ("kb_perm", "权限测试知识库", "测试", "dataset_perm"),
     )

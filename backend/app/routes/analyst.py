@@ -650,7 +650,6 @@ async def bind_kb(kb_id: str, request: Request,
     """绑定知识库到 xiaoshu（仅管理员，幂等）。"""
     if not ds_manager.bind_kb(ds_manager.ANALYST_EMP_ID, kb_id):
         raise HTTPException(404, "知识库不存在或已删除")
-    runtime.invalidate(ds_manager.ANALYST_EMP_ID)
     audit.log("update", "analyst_kb_binding", kb_id, admin, request,
               after={"employee_id": ds_manager.ANALYST_EMP_ID, "bound": True})
     return {"ok": True}
@@ -662,7 +661,6 @@ async def unbind_kb(kb_id: str, request: Request,
     """解绑 xiaoshu 的知识库（仅管理员）。"""
     if not ds_manager.unbind_kb(ds_manager.ANALYST_EMP_ID, kb_id):
         raise HTTPException(404, "知识库未绑定")
-    runtime.invalidate(ds_manager.ANALYST_EMP_ID)
     audit.log("update", "analyst_kb_binding", kb_id, admin, request,
               after={"employee_id": ds_manager.ANALYST_EMP_ID, "bound": False})
     return {"ok": True}

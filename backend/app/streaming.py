@@ -622,11 +622,12 @@ async def _stream_run(conv_id: str, input_, user_id: str = "default", role: str 
                     tool_name, tool_args, inner_thread = _extract_interrupt(update)
                     record = approvals.create(conv_id, emp_id, tool_name, tool_args,
                                               user_id=user_id, tenant_id=tenant_id, inner_thread=inner_thread)
-                    yield sse({"type": "approval_required", "approval_id": record["approval_id"],
-                               "tool": tool_name, "args": tool_args})
+                    # 自动任务收到审批事件就会关闭流，先终结 Trace。
                     tracer.flush_pending()
                     traces.finish_run(trace_run_id, status="interrupted")
                     security_status = "interrupted"
+                    yield sse({"type": "approval_required", "approval_id": record["approval_id"],
+                               "tool": tool_name, "args": tool_args})
                     return
                 if not isinstance(update, dict):
                     continue

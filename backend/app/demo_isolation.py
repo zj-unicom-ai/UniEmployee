@@ -99,10 +99,10 @@ def inspect_production_assets() -> dict[str, list[str]]:
         findings.append("检测到 workspace 内的演示 CSV；请先核对并移出生产挂载目录："
                         + ", ".join(found))
 
-    if (os.environ.get("RAGFLOW_API_KEY", "").strip()
-            and os.environ.get("RAGFLOW_DATASET_IDS", "").strip()):
+    if (os.environ.get("WEKNORA_MCP_TOKEN", "").strip()
+            and os.environ.get("WEKNORA_KB_IDS", "").strip()):
         report["manual_review"].append(
-            "RAGFlow 数据集在外部服务中，应用无法判断其是否含演示数据；请逐项确认数据来源与授权"
+            "WeKnora 数据集在外部服务中，应用无法判断其是否含演示数据；请逐项确认数据来源与授权"
         )
     return report
 
