@@ -169,6 +169,11 @@ export function useChatStream({ stageStates, stageDetail, messages, scrollToBott
       setStage('skill', hasPending ? 'active' : hasError ? 'error' : 'done',
         `${ev.name || '工具'}：${ev.status === 'start' ? '调用中' : ev.status === 'error' ? '调用失败' : '调用完成'}`)
       touch()
+    } else if (ev.type === 'desk_result') {
+      if (ev.result?.kind === 'zhiying_ticket_list' && Array.isArray(ev.result.items)) {
+        msg.deskResult = ev.result
+        touch()
+      }
     } else if (ev.type === 'sql') {
       // 数据分析专家：sql_db_query 工具执行后回传 SQL 语句，由 SqlViewer 渲染
       // 同一次工具调用可能产生多条结果，用数组承接避免覆盖
