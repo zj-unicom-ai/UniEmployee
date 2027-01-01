@@ -1,0 +1,42 @@
+--- a/public/account.js
++++ b/public/account.js
+@@ -3,10 +3,39 @@
+   const u = config.user;
+   show(`<h2>我的账号</h2><h3>${esc(u.name)} · ${esc(u.username)}</h3><p>${esc(u.department)} / ${roleNames[u.role]}</p>
+  <button id="logout" class="outline">退出登录</button>
++ <h3>手机号验证</h3><div id="mobileStatus">正在读取验证状态…</div>
+  <h3>修改密码</h3><p>修改后所有会话和个人密钥失效，请重新登录并配置 Agent。</p>
+  <form id="password"><label>原密码<input required type="password" name="old" autocomplete="current-password"></label>
+  <label>新密码<input required type="password" name="password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="至少 10 位"></label>
+  <button class="primary">修改密码并退出</button></form>`);
++  const box = $("mobileStatus");
++  api("mobile").then(({suffix,enabled}) => {
++    if (suffix) {
++      box.textContent = "已验证尾号 " + suffix + "。换号请联系管理员核验。";
++      return;
++    }
++    if (!enabled) {
++      box.textContent = "短信服务尚未启用";
++      return;
++    }
++    box.innerHTML = `<p>请在 UniEmployee 个人档案验证同一号码，用于匹配本人工单。</p>
++      <label>本人手机号<input type="tel" maxlength="16"></label>
++      <button class="outline">发送验证码</button>
++      <label>6 位验证码<input inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
++      <button class="primary">验证手机号</button>`;
++    const [phone,code] = box.querySelectorAll("input");
++    box.querySelectorAll("button").forEach((button,index) => {
++      button.onclick = async () => {
++        button.disabled = true;
++        try {
++          await api(index ? "mobile/verify" : "mobile/send", {phone:phone.value, code:code.value});
++          if (index) box.textContent = "手机号已验证";
++          else notify("验证码已发送，5 分钟内有效");
++        } catch (err) { notify(err.message); }
++        finally { button.disabled = false; }
++      };
++    });
++  }).catch(() => { box.textContent = "手机号状态读取失败"; });
+   $("logout").onclick = async () => {
+     await api("logout", {});
+     window.accountChanged();

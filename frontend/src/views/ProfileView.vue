@@ -23,6 +23,21 @@
       </div>
     </div>
 
+    <div class="profile-card" v-if="mobile">
+      <div class="section-title">手机号验证</div>
+      <p v-if="mobile.suffix">已验证尾号 {{ mobile.suffix }}。换号请联系管理员核验。</p>
+      <p v-else-if="!mobile.enabled">短信服务尚未启用</p>
+      <template v-else>
+        <p>用于匹配知应本人工单。请在知应「我的账号」验证同一号码。</p>
+        <n-space>
+          <n-input v-model:value="phone" placeholder="本人手机号" :maxlength="16" />
+          <n-button :disabled="busy || !phone" @click="submitPhone('send')">发送验证码</n-button>
+          <n-input v-model:value="code" placeholder="6 位验证码" :maxlength="6" />
+          <n-button :disabled="busy || code.length !== 6" type="primary" @click="submitPhone('verify')">验证手机号</n-button>
+        </n-space>
+      </template>
+    </div>
+
     <div class="profile-card">
       <div class="section-title">个人画像</div>
       <div class="section-hint">由你自行维护，仅用于数字员工更好地服务你</div>
@@ -85,7 +100,31 @@ async function save() {
   }
 }
 
-onMounted(load)
+const mobile = ref(null)
+const phone = ref('')
+const code = ref('')
+const busy = ref(false)
+async function submitPhone(action) {
+  busy.value = true
+  try {
+    const path = '/auth/mobile'
+    await api.post(path + '/' + action, { phone: phone.value, code: code.value })
+    code.value = ''
+    if (action === 'send') return message.success('验证码已发送，5 分钟内有效')
+    phone.value = ''
+    mobile.value = (await api.get(path)).data
+    message.success('手机号已验证')
+  } catch (e) {
+    message.error(e.response?.data?.detail || '验证服务不可用')
+  } finally {
+    busy.value = false
+  }
+}
+onMounted(async () => {
+  await load()
+  try { mobile.value = (await api.get('/auth/mobile')).data }
+  catch { message.error('手机号状态读取失败') }
+})
 </script>
 
 <style scoped>

@@ -1,5 +1,5 @@
 // 知应企业身份委托。只开放本人只读工单，不授予队列或写入权限。
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { randomInt, randomUUID, createHmac, timingSafeEqual } from "node:crypto";
 
 const issuer = "uniemployee";
 const audience = "zhiying-enterprise";
@@ -34,6 +34,15 @@ export function installEnterpriseRoutes(app, db, env = process.env) {
       UNIQUE(tenant,issuer,kind,account_id));
     CREATE TABLE IF NOT EXISTS enterprise_account_tenants(
       account_id INTEGER PRIMARY KEY REFERENCES users(id), tenant TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS verified_mobiles(
+      account_id INTEGER PRIMARY KEY REFERENCES users(id), phone TEXT NOT NULL UNIQUE, revision TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS mobile_pins(
+      tenant TEXT, issuer TEXT, value TEXT, account_id INTEGER, platform_rev TEXT, desk_rev TEXT,
+      PRIMARY KEY(tenant,issuer,value), UNIQUE(account_id));
+    CREATE TRIGGER IF NOT EXISTS mobile_unlink AFTER DELETE ON enterprise_identities
+      WHEN OLD.kind='platform_user_id' BEGIN
+        UPDATE mobile_pins SET platform_rev=NULL WHERE tenant=OLD.tenant AND issuer=OLD.issuer AND value=OLD.value;
+      END;
     CREATE TABLE IF NOT EXISTS enterprise_nonces(
       jti TEXT PRIMARY KEY, expires INTEGER NOT NULL);
   `);
@@ -78,6 +87,34 @@ export function installEnterpriseRoutes(app, db, env = process.env) {
     const c = verify(req, purpose);
     if (!c || (purpose !== "resolve" && !/^[1-9][0-9]*$/.test(c.account_id || ""))) return null;
     const i = c.identity;
+    if (i.kind === "platform_user_id") {
+      const keys = [i.tenant,i.issuer,i.value];
+      const pin = db.prepare("SELECT * FROM mobile_pins WHERE tenant=? AND issuer=? AND value=?").get(...keys);
+      const mapped = db.prepare("SELECT account_id FROM enterprise_identities WHERE tenant=? AND issuer=? AND kind='platform_user_id' AND value=?").get(...keys);
+      if (pin || !mapped) {
+        if (env.ZHIYING_AUTO_MOBILE !== "1" || i.issuer !== env.ZHIYING_PLATFORM_ISSUER ||
+            !/^\+[1-9][0-9]{7,14}$/.test(i.mobile) || !/^[a-f0-9]{32}$/.test(i.revision)) return null;
+        const match = db.prepare(`SELECT m.account_id,m.revision FROM verified_mobiles m JOIN users u
+          ON u.id=m.account_id WHERE m.phone=? AND u.enabled=1 AND u.role='employee'`).get(i.mobile);
+        if (!match || !belongsToTenant(db, tenants, match.account_id, i.tenant)) return null;
+        if (pin) {
+          if (!mapped || mapped.account_id!==pin.account_id || pin.account_id!==match.account_id ||
+              pin.platform_rev!==i.revision || pin.desk_rev!==match.revision) return null;
+        } else {
+          if (purpose!=="resolve") return null;
+          db.exec("BEGIN IMMEDIATE");
+          try {
+            db.prepare("INSERT INTO mobile_pins VALUES(?,?,?,?,?,?)").run(...keys,match.account_id,i.revision,match.revision);
+            db.prepare("INSERT INTO enterprise_identities(tenant,issuer,kind,value,account_id) VALUES(?,?,'platform_user_id',?,?)")
+              .run(...keys,match.account_id);
+            db.exec("COMMIT");
+          } catch {
+            db.exec("ROLLBACK");
+            return null;
+          }
+        }
+      }
+    }
     const account = db.prepare(`SELECT u.id,u.username,u.name,u.department,u.enabled
       FROM enterprise_identities i JOIN users u ON u.id=i.account_id
       WHERE i.tenant=? AND i.issuer=? AND i.kind=? AND i.value=?`)
@@ -139,10 +176,11 @@ export function installEnterpriseRoutes(app, db, env = process.env) {
     if (!row) return res.sendStatus(404);
     res.json({ ...row, history: JSON.parse(row.history) });
   });
-  return { tenants };
+  return { tenants, env };
 }
 
-export function installEnterpriseDirectory(app, db, { tenants }) {
+export function installEnterpriseDirectory(app, db, { tenants, env }) {
+  installMobile(app, db, env);
   const admin = (req, res, next) =>
     !req.personal && req.user?.role === "admin" ? next() :
       res.status(403).json({ error: "需要登录管理员账号" });
@@ -201,5 +239,62 @@ export function installEnterpriseDirectory(app, db, { tenants }) {
       "DELETE FROM enterprise_identities WHERE tenant=? AND issuer=? AND kind=? AND value=?",
     ).run(x.tenant, x.issuer, x.kind, x.value);
     res.json({ removed: Boolean(result.changes) });
+  });
+}
+
+function installMobile(app, db, env) {
+  const pending = new Map(), sent = new Map();
+  const normalize = raw => {
+    if (typeof raw !== "string") return "";
+    const n = raw.trim();
+    if (/^1[3-9][0-9]{9}$/.test(n)) return "+86" + n;
+    return /^\+[1-9][0-9]{7,14}$/.test(n) ? n : "";
+  };
+  app.get("/api/mobile", (req, res) => {
+    const row = db.prepare("SELECT phone FROM verified_mobiles WHERE account_id=?").get(req.user.id);
+    res.json({suffix: row?.phone.slice(-4) || "", enabled: !!(env.SMS_URL && env.SMS_TOKEN)});
+  });
+  app.post("/api/mobile/send", async (req, res) => {
+    const phone = normalize(req.body?.phone), uid = req.user.id;
+    if (!phone) return res.status(400).json({error:"手机号格式无效"});
+    const now = Date.now();
+    for (const [key, times] of sent) if (now-times.at(-1)>=3600000) sent.delete(key);
+    for (const [key, item] of pending) if (item.expires<=now) pending.delete(key);
+    for (const key of [uid, phone]) {
+      const times = (sent.get(key) || []).filter(t => now-t<3600000);
+      if (times.length>=5 || now-times.at(-1)<60000)
+        return res.status(429).json({error:"发送过于频繁，请稍后再试"});
+      sent.set(key, times);
+    }
+    for (const key of [uid, phone]) sent.get(key).push(now);
+    const code = String(randomInt(1000000)).padStart(6,"0");
+    const item = {phone, code, expires: now+300000, attempts:5};
+    pending.delete(uid);
+    try {
+      const url = new URL(env.SMS_URL);
+      if (!env.SMS_TOKEN || !(url.protocol==="https:" || (url.protocol==="http:" && url.hostname==="127.0.0.1")))
+        throw new Error();
+      const response = await fetch(url,{method:"POST", redirect:"error", signal:AbortSignal.timeout(8000),
+        headers:{"Content-Type":"application/json", Authorization:"Bearer "+env.SMS_TOKEN},
+        body:JSON.stringify({phone,code,app:"zhiying"})});
+      if (!response.ok) throw new Error();
+      pending.set(uid,item);
+      res.json({ok:true});
+    } catch {
+      res.status(503).json({error:"短信发送失败"});
+    }
+  });
+  app.post("/api/mobile/verify", (req,res) => {
+    const uid=req.user.id, item=pending.get(uid), phone=normalize(req.body?.phone);
+    if (!item || item.expires<=Date.now()) return res.status(400).json({error:"请重新获取验证码"});
+    const code=req.body?.code;
+    const valid = phone===item.phone && typeof code==="string" && /^[0-9]{6}$/.test(code) &&
+      timingSafeEqual(Buffer.from(code),Buffer.from(item.code));
+    if (--item.attempts===0 || valid) pending.delete(uid);
+    if (!valid) return res.status(400).json({error:"验证码无效"});
+    if (!db.prepare("INSERT OR IGNORE INTO verified_mobiles(account_id,phone,revision) VALUES(?,?,?)")
+      .run(uid,phone,randomUUID()).changes)
+      return res.status(409).json({error:"已有绑定，请联系管理员核验"});
+    res.json({ok:true});
   });
 }

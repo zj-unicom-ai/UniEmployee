@@ -29,7 +29,10 @@ from .market_research import router as market_research_router
 from .market_sources import router as market_sources_router
 from .connectors import router as connectors_router
 
+from .mobile import router as mobile_router
+
 router = APIRouter()
+router.include_router(mobile_router)
 router.include_router(auth_router)
 router.include_router(conv_router)
 router.include_router(admin_router)

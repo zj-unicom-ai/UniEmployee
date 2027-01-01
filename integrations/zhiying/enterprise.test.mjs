@@ -119,3 +119,40 @@ test("多租户知应账号须由知应管理员登记归属", () => {
   assert.equal(call(directory, {}, sign()).status, 403);
   db.close();
 });
+
+test("手机号匹配只允许普通员工，固定账号和两端验证版本，撤销后拒绝重建", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec(`CREATE TABLE users(id INTEGER PRIMARY KEY, username TEXT, name TEXT, department TEXT, enabled INTEGER, role TEXT);
+    INSERT INTO users VALUES(1,'admin','A','dept',1,'admin'),(2,'member','B','dept',1,'employee');`);
+  const routes = new Map();
+  const app = {get:(path,fn)=>routes.set(path,fn),post(){},delete(){}};
+  const secret = "a".repeat(64), issuer = "urn:uniemployee:test";
+  installEnterpriseRoutes(app,db,{ZHIYING_DELEGATION_TENANTS:"default", ZHIYING_DELEGATION_SECRET:secret,
+    ZHIYING_AUTO_MOBILE:"1", ZHIYING_PLATFORM_ISSUER:issuer});
+  db.exec(`INSERT INTO verified_mobiles VALUES(1,'+8613800000001','first'),(2,'+8613800000002','second')`);
+  function resolve(overrides={}) {
+    const now = Math.floor(Date.now()/1000);
+    const identity = {tenant:"default",issuer,kind:"platform_user_id",value:"alice",mobile:"+8613800000002",
+      revision:"b".repeat(32),...overrides};
+    const encode = x=>Buffer.from(JSON.stringify(x)).toString("base64url");
+    const data = encode({alg:"HS256",typ:"JWT"})+"."+encode({iss:"uniemployee",aud:"zhiying-enterprise",
+      jti:randomUUID().replaceAll("-",""),iat:now,exp:now+30,tenant:"default",purpose:"resolve",identity});
+    const token = data+"."+createHmac("sha256",secret).update(data).digest("base64url");
+    let status=200, result;
+    routes.get("/api/enterprise/resolve")({get:()=>"Bearer "+token},
+      {status(s){status=s;return this},json(x){result=x}});
+    return status===200 ? result.id : status;
+  }
+  assert.equal(resolve({mobile:"+8613800000001"}),403);
+  assert.equal(resolve({issuer:"urn:uniemployee:other"}),403);
+  assert.equal(resolve(),"2");
+  assert.equal(resolve({value:"bob"}),403);
+  assert.equal(resolve({revision:"c".repeat(32)}),403);
+  db.exec("UPDATE verified_mobiles SET revision='changed' WHERE account_id=2");
+  assert.equal(resolve(),403);
+  db.exec("UPDATE verified_mobiles SET revision='second' WHERE account_id=2; UPDATE users SET enabled=0 WHERE id=2");
+  assert.equal(resolve(),403);
+  db.exec("UPDATE users SET enabled=1 WHERE id=2; DELETE FROM enterprise_identities");
+  assert.equal(resolve(),403);
+  db.close();
+});

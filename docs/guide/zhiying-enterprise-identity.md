@@ -22,9 +22,11 @@
 | `ZHIYING_DELEGATION_SECRET` | 是 | 是 | 是 |
 | `ZHIYING_DIRECTORY_SECRET` | 是 | 是 | 否 |
 | `ZHIYING_DELEGATION_TENANTS` | 否 | 是，逗号分隔租户 ID | 否 |
-| `ZHIYING_IDENTITY_KIND` | 是 | 否 | 否 |
-| `ZHIYING_IDENTITY_ISSUER` | OIDC 模式 | 否 | 否 |
-| `ZHIYING_PLATFORM_ISSUER` | 平台用户 ID 模式 | 否 | 否 |
+| `ZHIYING_IDENTITY_KIND` | 是 | 否 | 是 |
+| `ZHIYING_IDENTITY_ISSUER` | OIDC 模式 | 否 | OIDC 模式 |
+| `ZHIYING_PLATFORM_ISSUER` | 平台用户 ID 模式 | 否 | 平台用户 ID 模式 |
+
+适配器校验调用者当前身份时，须与平台使用相同的身份类型和签发方配置，并配置相同的 `UNICONNECT_ZHIYING_MCP_URL`、`ZHIYING_URL` 与 `CONNECTOR_OAUTH_ENCRYPTION_KEY`。适配器无需目录管理密钥。缺少身份配置会导致工具目录可发现、实际调用被拒绝。
 
 `ZHIYING_IDENTITY_KIND` 支持 `employee_number`、`phone_number`、`platform_user_id`，默认工号。OIDC 签发方必须与已验证的 ID token 的 `iss` 完全一致。身份字段在每次企业单点登录时刷新。工号来自签发方提供的 `employee_number`。手机号须为带国家区号的 E.164 格式，且签发方明确返回布尔值 `phone_number_verified=true`。启用手机号时，在 `OIDC_SCOPES` 中加入 `phone`。平台用户 ID 模式需要为本部署配置稳定且唯一的命名空间，例如 `urn:uniemployee:production`。
 
@@ -58,3 +60,23 @@ UE_ENTERPRISE_LAB=1 ZHIYING_DIR="$HOME/coding/kefu--demo" PYTHONPATH=backend \
 ```
 
 最后一项需要 Docker、Node.js 24+、已安装依赖的知应工程。测试使用临时数据库和一次性网关，覆盖两个用户经数字员工查询、跨用户隔离和删除映射后的拒绝访问。
+
+## 本地账号通过双端短信验证匹配
+
+普通用户在 UniEmployee「个人档案」和知应「我的账号」分别验证本人手机号。国内 11 位手机号会加上 +86，其他号码使用包含国家区号的 E.164 格式。两侧都需要登录。知应个人 API 密钥不能管理手机号。手机号单独保存，平台按租户唯一，知应演示库按实例唯一。
+
+1. 将新版 enterprise.js 复制到知应工程，首次接入时先安装上文 server.patch。再在知应工程根目录执行 `patch -p1 < "$UNIEMPLOYEE_DIR/integrations/zhiying/mobile-ui.patch"`。已经安装的补丁无需重复执行。
+2. 在平台和独立适配器设置 `ZHIYING_IDENTITY_KIND=platform_user_id`。平台、适配器和知应都配置相同的 `ZHIYING_PLATFORM_ISSUER` 和 `ZHIYING_AUTO_MOBILE=1`。未显式启用时沿用原来的人工映射。已有自动映射关闭开关后会被拒绝。
+3. 平台与知应各自配置 `SMS_URL` 和 `SMS_TOKEN`，可用不同的密钥。服务通过 HTTPS POST 到企业短信发送接口，带 Bearer 认证，JSON 字段为 phone、code 和 app（uniemployee 或 zhiying）。接口成功接收须返回 2xx，禁止记录明文请求体。仅本机测试允许使用 HTTP 回环地址。重启三项服务。
+4. 管理员分配已接入企业连接器的数字员工。普通平台用户第一次使用时，知应按双方已验证的号码、受信平台命名空间和租户查找启用的 employee 账号。自动匹配仅对没有现存映射的账号生效，保留人工映射优先级。平台管理员、知应管理员和部门处理人不能通过手机号自动取得权限。
+5. 在「资源中心 → 连接器 → 身份映射」查看结果。自动绑定记录平台 ID、知应 ID 和双方验证版本。后续调用均重新核对，删除映射后保留撤销记录，避免下一次调用自动恢复。没有自助改号或解除撤销的入口，需要人工核查后处理。手机号验证与网关授权重置相互独立。
+
+验证码有效期 5 分钟，最多尝试 5 次，每个账号和号码 60 秒内限发一次，每小时最多 5 次。挑战与频控使用进程内存，重启会清空。公网多进程部署前应接入共享频控、短信预算限制和号码回收复核流程。已验证号码存储在业务库，需限制访问并保护备份。签名委托中含手机号，须使用受控网络和 HTTPS，不记录请求头。
+
+隔离测试使用临时短信接收器、两个本地账号、临时数据库及 Docker 网关。测试接收器只在 pytest 运行期间可用，不写入常驻服务，也不会发送真实短信。
+
+```sh
+UE_ENTERPRISE_LAB=1 PYTHONPATH=backend uv run python -m pytest tests/test_enterprise_identity.py -m slow -k mobile -q
+```
+
+默认使用确定性测试模型。如需本地模型，另设 UE_LIVE_MODEL=1、MODEL_NAME 和 OpenAI 兼容的本地服务地址及凭据。

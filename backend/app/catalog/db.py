@@ -110,6 +110,9 @@ def init():
       status TEXT DEFAULT 'active', tenant_id TEXT DEFAULT 'default',
       org_id TEXT, auth_provider TEXT DEFAULT 'local',
       is_emergency_admin INTEGER DEFAULT 0, created_at TEXT);
+    CREATE TABLE IF NOT EXISTS verified_mobiles(
+      tenant TEXT NOT NULL, user_id TEXT PRIMARY KEY, phone TEXT NOT NULL,
+      revision TEXT NOT NULL, UNIQUE(tenant,phone));
     CREATE TABLE IF NOT EXISTS user_identities(
       id TEXT PRIMARY KEY, user_id TEXT NOT NULL,
       provider TEXT NOT NULL, issuer TEXT NOT NULL, subject TEXT NOT NULL,
