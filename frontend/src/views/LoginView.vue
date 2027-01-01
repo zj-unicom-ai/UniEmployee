@@ -1,17 +1,10 @@
 <!-- 登录页：手机号或密码登录，成功跳转后台首页，需改密时跳改密页 -->
 <template>
   <div class="login-page">
-    <!-- 装饰性背景 -->
-    <div class="login-bg">
-      <div class="glow glow-1"></div>
-      <div class="glow glow-2"></div>
-      <div class="grid-pattern"></div>
-    </div>
-
     <div class="login-card">
       <div class="brand-section">
-        <div class="logo-mark">U</div>
-        <h1 class="brand gradient-text">UniEmployee</h1>
+        <div class="logo-mark" aria-hidden="true">U</div>
+        <h1 class="brand">UniEmployee</h1>
         <p class="sub">企业级数字员工平台</p>
       </div>
 
@@ -20,20 +13,27 @@
           @click="mobile = mode; error = ''">{{ mode ? '手机号登录' : '密码登录' }}</button>
       </div>
       <form v-if="mobile" @submit.prevent="doLogin" class="mobile-form">
+        <label for="login-phone">手机号</label>
         <n-input v-model:value="phone" size="large" placeholder="已登记的手机号"
-          :input-props="{autocomplete:'tel', inputmode:'tel'}" :maxlength="16"/>
+          :input-props="{id:'login-phone', autocomplete:'tel', inputmode:'tel'}" :maxlength="16"/>
+        <label for="login-code">短信验证码</label>
         <div class="code-row">
           <n-input v-model:value="code" size="large" placeholder="6 位验证码" :maxlength="6"
-            :input-props="{autocomplete:'one-time-code', inputmode:'numeric'}"/>
-          <n-button size="large" :disabled="!phone.trim() || countdown > 0" :loading="sending" @click="sendCode">
-            {{ countdown ? countdown + ' 秒后重发' : '获取验证码' }}
-          </n-button>
+            :input-props="{id:'login-code', autocomplete:'one-time-code', inputmode:'numeric'}"/>
+          <button type="button" class="send-code" :disabled="!phone.trim() || countdown > 0 || sending" @click="sendCode">
+            {{ sending ? '发送中…' : countdown ? countdown + ' 秒后重发' : '获取验证码' }}
+          </button>
         </div>
-        <small>首次登录将验证预留手机号</small>
+        <small>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z"/><path d="m8 12 3 3 5-6"/>
+          </svg>
+          首次登录将自动验证预留手机号
+        </small>
         <button hidden type="submit">登录</button>
       </form>
       <n-form v-else ref="formRef" :model="form" :rules="rules" @keyup.enter="doLogin" class="login-form">
-        <n-form-item path="username">
+        <n-form-item path="username" label="用户名">
           <n-input
             v-model:value="form.username"
             placeholder="用户名"
@@ -42,7 +42,7 @@
             clearable
           />
         </n-form-item>
-        <n-form-item path="password">
+        <n-form-item path="password" label="密码">
           <n-input
             v-model:value="form.password"
             type="password"
@@ -54,7 +54,7 @@
         </n-form-item>
       </n-form>
 
-      <div v-if="error" class="error-msg">{{ error }}</div>
+      <div v-if="error" class="error-msg" role="alert">{{ error }}</div>
 
       <n-button
         type="primary"
@@ -163,123 +163,120 @@ async function doLogin() {
 </script>
 
 <style scoped>
-.login-modes { display:flex; margin-bottom:22px; border-bottom:1px solid #334155 }
-.login-modes button { flex:1; background:none; border:0; border-bottom:2px solid transparent; color:#94a3b8; cursor:pointer; padding:10px; font:inherit }
-.login-modes button[aria-pressed=true] { color:#93c5fd; border-color:#60a5fa }
-.mobile-form { display:grid; gap:16px; margin-bottom:20px; color:#94a3b8 }
-.code-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px }
-
 .login-page {
   height: 100vh;
+  height: 100dvh;
+  overflow: auto;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  position: relative;
-  overflow: hidden;
-  background: #0f172a;
+  padding: 24px 16px;
+  color: #152641;
+  background:
+    radial-gradient(ellipse at 75% 110%, #067a9d52, transparent 55%),
+    radial-gradient(ellipse at 24% 0%, #2352a780, transparent 60%),
+    linear-gradient(#ffffff08 1px, transparent 1px) center / 48px 48px,
+    linear-gradient(90deg, #ffffff08 1px, transparent 1px) center / 48px 48px,
+    #0c1932;
 }
-
-/* 背景装饰 */
-.login-bg {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-.glow {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(100px);
-}
-.glow-1 {
-  width: 700px; height: 700px;
-  top: -200px; left: 50%;
-  transform: translateX(-50%);
-  background: rgba(59,130,246,0.10);
-}
-.glow-2 {
-  width: 500px; height: 500px;
-  bottom: -200px; right: -100px;
-  background: rgba(6,182,212,0.06);
-}
-.grid-pattern {
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px);
-  background-size: 40px 40px;
-}
-
-/* 登录卡片 */
 .login-card {
-  position: relative;
-  width: 400px;
-  padding: 48px 40px 36px;
-  background: #1e293b;
-  border: 1px solid rgba(255,255,255,0.08);
+  margin: auto;
+  width: min(100%, 428px);
+  min-width: 0;
+  padding: 36px clamp(20px, 6vw, 40px);
+  background: #fff;
   border-radius: 24px;
-  box-shadow: 0 32px 80px rgba(0,0,0,0.4);
-  z-index: 1;
+  box-shadow: 0 24px 72px #020b2266;
 }
-
-.brand-section {
-  text-align: center;
-  margin-bottom: 36px;
-}
+.brand-section { text-align: center; margin-bottom: 26px; }
 .logo-mark {
-  width: 56px; height: 56px;
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 14px;
+  display: grid;
+  place-items: center;
   border-radius: 16px;
-  background: linear-gradient(135deg, #3b82f6, #06b6d4);
+  background: linear-gradient(135deg, #2455ed, #00acd3);
+  box-shadow: 0 6px 16px #2563eb36;
+  color: white;
+  font-size: 28px;
+  font-weight: 700;
+}
+.brand { margin: 0; font-size: 27px; line-height: 1.3; letter-spacing: -.6px; }
+.sub { margin: 4px 0 0; color: #52647c; font-size: 14px; }
+.login-modes {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 26px;
-  font-weight: 700;
-  color: #fff;
-  margin: 0 auto 20px;
-  box-shadow: 0 0 32px rgba(59,130,246,0.3);
-}
-.brand {
-  font-size: 26px;
-  font-weight: 700;
-  margin-bottom: 6px;
-}
-.sub {
-  font-size: 14px;
-  color: #64748b;
-  line-height: 1.5;
-}
-
-.login-form {
-  margin-bottom: 4px;
-}
-
-.error-msg {
-  color: #f87171;
-  font-size: 13px;
-  text-align: center;
-  margin-bottom: 12px;
-  min-height: 20px;
-}
-
-.login-btn {
-  margin-top: 8px;
-  font-size: 15px;
-  font-weight: 600;
-  height: 46px;
+  padding: 4px;
+  margin-bottom: 22px;
+  background: #eff3f9;
   border-radius: 12px;
 }
-.login-btn:hover {
-  box-shadow: 0 0 24px rgba(59,130,246,0.35);
+.login-modes button, .send-code {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
 }
-.sso-divider { display: flex; align-items: center; gap: 12px; color: #64748b; font-size: 12px; margin: 20px 0; }
-.sso-divider::before, .sso-divider::after { content: ''; height: 1px; background: rgba(148,163,184,.22); flex: 1; }
-.sso-btn { height: 46px; border-radius: 12px; }
-
-.tip {
-  font-size: 12px;
-  color: #475569;
-  text-align: center;
-  margin-top: 24px;
+.login-modes button {
+  flex: 1;
+  height: 38px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #52647c;
+}
+.login-modes button[aria-pressed=true] {
+  background: white;
+  color: #194fc8;
+  box-shadow: 0 2px 6px #18356120;
+}
+.mobile-form { display: grid; gap: 8px; margin-bottom: 22px; }
+.mobile-form label { font-weight: 500; font-size: 14px; }
+.mobile-form label:not(:first-child) { margin-top: 8px; }
+.login-card :deep(.n-input) {
+  --n-height: 46px !important;
+  --n-border-radius: 10px !important;
+  --n-placeholder-color: #66758b !important;
+  --n-text-color: #102342 !important;
+  --n-border: 1px solid #b9c7da !important;
+}
+.code-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
+.code-row :deep(input) { letter-spacing: .14em; font-weight: 600; }
+.send-code {
+  min-width: clamp(104px, 30vw, 124px);
+  border: 1px solid #83acf9;
+  border-radius: 10px;
+  background: #e9f2ff;
+  color: #134bbb;
+}
+.send-code:hover:enabled { background: #dceaff; }
+.send-code:disabled {
+  cursor: not-allowed;
+  background: #f0f4fa;
+  border-color: #c4d1e2;
+  color: #485e7c;
+  opacity: 1;
+}
+small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  color: #52647c;
+  font-size: 13px;
+}
+.error-msg { color: #b42318; margin-bottom: 12px; }
+.login-btn {
+  height: 48px;
+  border-radius: 11px;
+  font-size: 16px;
+  font-weight: 600;
+  background: linear-gradient(100deg, #204ed4, #1867df);
+  box-shadow: 0 5px 14px #225bd52b;
+}
+.login-btn:hover { filter: brightness(.94); }
+.sso-divider { text-align: center; color: #52647c; margin: 14px 0; }
+.sso-btn { height: 46px; border-radius: 11px; }
+@media (max-width: 360px) {
+  .code-row { grid-template-columns: minmax(0, 1fr); }
+  .send-code { height: 42px; }
 }
 </style>
