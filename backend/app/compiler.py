@@ -797,6 +797,12 @@ async def compile_agent(spec: EmployeeSpec, checkpointer, store, user_id: str | 
                                   "when": _fs_write_needs_approval}
         for name in FORCE_APPROVAL_TOOLS:
             interrupt_on[name] = {"allowed_decisions": ["approve", "reject"]}
+    desk_middleware = []
+    if spec.id == "desk-reader" and len(spec.mcp_servers) == 1 and any(
+        config.get("auth_type") == "uniconnect_zhiying" for config in spec.mcp_servers.values()
+    ):
+        from app.connectors.zhiying_reader import DeskReaderMiddleware
+        desk_middleware.append(DeskReaderMiddleware())
     agent = create_deep_agent(
         model=(security_policy.official_model() if security_policy.enabled(spec.id)
                else _init_model(spec.model)),
@@ -809,7 +815,7 @@ async def compile_agent(spec: EmployeeSpec, checkpointer, store, user_id: str | 
                                          tools=["read_file"] if gateway else _fs_tools_for_user(user_id)),
                     BusinessSkillsMiddleware(employee_id=spec.id, user_id=user_id,
                                              backend=backend, tools=skill_tools),
-                    *budget_middleware],
+                    *desk_middleware, *budget_middleware],
         backend=backend,
         permissions=fs_permissions,
         interrupt_on=interrupt_on,

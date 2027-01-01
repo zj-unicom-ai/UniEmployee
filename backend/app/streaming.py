@@ -681,6 +681,12 @@ async def _stream_run(conv_id: str, input_, user_id: str = "default", role: str 
                             yield sse({"type": "subagent", "name": sub_name,
                                        "status": "failed" if tool_status == "error" else "completed",
                                        "output": text_of(m)[:2000]})
+                    elif isinstance(m, AIMessage) and m.additional_kwargs.get("desk_answer"):
+                        # Middleware responses have no streamed model chunks.
+                        final_answer = text_of(m)
+                        if not bot_text:
+                            bot_text = final_answer
+                            yield sse({"type": "token", "content": final_answer})
                     elif gateway and isinstance(m, AIMessage) and not m.tool_calls:
                         # 非流式模型可能只在 updates 给出最终消息，不能依赖 token 事件。
                         final_answer = text_of(m)

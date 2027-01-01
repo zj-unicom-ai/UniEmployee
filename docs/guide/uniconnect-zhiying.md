@@ -56,6 +56,8 @@ PYTHONPATH=backend uv run uvicorn app.connectors.zhiying_bridge:managed_app \
 {"employee_id":"desk-reader","message":"查询我的知应工单","wait_seconds":5}
 ```
 
+示例员工 `desk-reader` 只配置一个知应自助绑定连接器时，常规工单列表查询直接使用本轮只读工具的完整返回值生成数量、编号、标题与状态。请保留 `desk-list-service-tickets` 或 `desk-rest` 工具名，并同步重启适配器和平台。只有工具明确返回空数组时才显示 0 条。缺失内容、格式错误或授权失败均不能作为零工单的依据。
+
 若状态为 `queued` 或 `running`，使用同一令牌调用 `get_employee_run`，传入返回的 `run_id`。完成后读取 `answer`。不同令牌之间不能读取对方的任务。详见 [员工 MCP 接入指南](mcp-gateway.md)。
 
 有多个外部连接器且启动预热过慢时，可设置 `AGENT_LAZY_START=1`，让员工首次调用时按需编译。该选项不关闭 MCP。

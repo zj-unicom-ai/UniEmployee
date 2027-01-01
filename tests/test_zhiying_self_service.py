@@ -18,6 +18,8 @@ from langgraph.store.memory import InMemoryStore
 
 @pytest.fixture
 def managed_env(monkeypatch, tmp_path):
+    # Each parametrized server runs on a fresh event loop.
+    monkeypatch.setattr(runtime, "_lock", asyncio.Lock())
     monkeypatch.setenv("CONNECTOR_OAUTH_ENCRYPTION_KEY", Fernet.generate_key().decode())
     monkeypatch.setenv("OIDC_ISSUER", "")
     monkeypatch.delenv("MCP_DISABLED", raising=False)
@@ -571,7 +573,7 @@ def employee_gateway_flow(url, password, bindings):
             user,
             "invoke_employee",
             employee_id="desk-reader",
-            message="请调用 desk-list-service-tickets 查询我的工单，只回答实际的完整标题。",
+            message="帮我查询我的知应工单",
             wait_seconds=0,
         )
         for _ in range(4):
@@ -579,6 +581,7 @@ def employee_gateway_flow(url, password, bindings):
                 break
             task = rpc(user, "get_employee_run", run_id=task["run_id"], wait_seconds=20)
         assert task.get("status") == "done", task.get("error")
+        assert "共有 1 条工单" in task["answer"]
         return task
 
     with ThreadPoolExecutor(max_workers=2) as pool:

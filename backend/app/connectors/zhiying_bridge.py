@@ -129,7 +129,12 @@ def create_app(base, secret, bindings, audiences, *, managed=False):
     @server.tool(annotations=readonly)
     async def list_service_tickets(ctx: Context):
         """查询当前用户在知应的工单。"""
-        return await query(ctx.request_context.request, "mcp", "list_service_tickets")
+        rows = await query(ctx.request_context.request, "mcp", "list_service_tickets")
+        if not isinstance(rows, list):
+            raise ValueError("知应未返回工单列表")
+        # FastMCP flattens native lists into separate blocks and drops empty lists.
+        # One JSON block preserves the difference between [] and missing content.
+        return json.dumps(rows, ensure_ascii=False)
 
     @server.tool(annotations=readonly)
     async def get_service_ticket(id: int, ctx: Context):
