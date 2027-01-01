@@ -39,68 +39,58 @@
     />
 
     <div class="chat-main">
-      <div class="chat-header">
-        <n-button
-          quaternary
-          circle
-          aria-label="打开历史会话"
-          title="历史会话"
-          :aria-expanded="historyOpen"
-          @click="toggleDrawer('history')"
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h10" /></svg>
-        </n-button>
-        <n-button
-          size="small"
-          class="new-conversation-button"
-          :disabled="stream.sending.value || uploading"
-          aria-label="新对话"
-          title="新对话"
-          @click="newConv"
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-          <span>新对话</span>
-        </n-button>
-        <n-select
-          v-if="!props.employeeId"
-          :value="currentEmp"
-          :options="empOptions"
-          size="small"
-          class="employee-select"
-          @update:value="selectEmployee"
-        />
-        <n-select
-          v-if="aiModels.length"
-          :value="currentModel"
-          :options="modelOptions"
-          size="small"
-          placeholder="选择模型"
-          class="model-select"
-          @update:value="(v) => currentModel = v"
-        />
-        <span v-if="isMarketIntelWorkspace" class="emp-meta market-intel-meta">行业深研 · 来源可追溯</span>
-        <span v-else class="emp-meta">{{ empMeta }}</span>
-        <n-button quaternary class="execution-button" :aria-expanded="executionOpen" @click="toggleDrawer('execution')">执行详情</n-button>
-        <n-button size="small" class="trace-button" @click="openTrace">完整 Trace</n-button>
-        <n-button v-if="currentEmp === 'net-ops'" size="small" :loading="exportingSecurity"
-                  :disabled="!persistedConvId || stream.sending.value" @click="exportSecurityRecords">
-          导出实操记录
-        </n-button>
-        <n-button
-          quaternary
-          circle
-          class="layout-mode-button"
-          :aria-pressed="fullWidthMode"
-          :aria-label="fullWidthMode ? '切换到标准宽度模式' : '切换到全屏宽度模式'"
-          :title="fullWidthMode ? '切换到标准宽度' : '切换到全屏宽度'"
-          @click="toggleWidthMode"
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path v-if="!fullWidthMode" d="M4 9V4h5M4 4l6 6M20 15v5h-5M20 20l-6-6M15 4h5v5M20 4l-6 6M9 20H4v-5M4 20l6-6" />
-            <path v-else d="M9 3v6H3M3 9l7-7M15 21v-6h6M21 15l-7 7M21 9h-6V3M15 3l7 7M3 15h6v6M9 21l-7-7" />
-          </svg>
-        </n-button>
-      </div>
+      <header class="chat-header">
+        <div class="employee-identity">
+          <span class="header-mark"><EmployeeMark /></span>
+          <div class="identity-copy">
+            <n-dropdown v-if="!props.employeeId && empOptions.length > 1" trigger="click"
+                        :options="empOptions" :value="currentEmp"
+                        @select="id => selectEmployee(id)">
+              <button class="identity-switch" type="button" aria-label="切换数字员工">
+                <span>{{ currentEmployee?.name || '数字员工' }}</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+              </button>
+            </n-dropdown>
+            <div v-else class="identity-name">{{ currentEmployee?.name || '数字员工' }}</div>
+            <div class="identity-role">{{ isMarketIntelWorkspace ? '行业深度研究' : currentEmployee?.role || '对话工作台' }}</div>
+          </div>
+        </div>
+        <div class="workspace-actions">
+          <button type="button" class="workspace-button history-button" title="历史会话"
+                  aria-label="打开历史会话" :aria-expanded="historyOpen" @click="toggleDrawer('history')">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5M12 7v5l3 2" /></svg>
+            <span>历史会话</span>
+          </button>
+          <button type="button" class="workspace-button new-conversation-button" title="新对话"
+                  aria-label="新对话" :disabled="!currentEmp || stream.sending.value || uploading" @click="newConv">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            <span>新对话</span>
+          </button>
+          <n-popover v-model:show="settingsOpen" trigger="click" placement="bottom-end" :show-arrow="false">
+            <template #trigger>
+              <button type="button" class="workspace-button icon-button" title="会话选项"
+                      aria-label="会话选项" :aria-expanded="settingsOpen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></svg>
+              </button>
+            </template>
+            <div class="workspace-settings">
+              <div v-if="aiModels.length" class="model-setting">
+                <label>对话模型</label>
+                <n-select :value="currentModel" :options="modelOptions" size="small" aria-label="对话模型"
+                          @update:value="v => currentModel = v" />
+              </div>
+              <button type="button" @click="runWorkspaceAction('execution')">执行详情</button>
+              <button type="button" :disabled="!convId" @click="runWorkspaceAction('trace')">完整 Trace</button>
+              <button type="button" @click="runWorkspaceAction('width')">{{ fullWidthMode ? '切换到标准宽度' : '切换到全屏宽度' }}</button>
+              <button v-if="currentEmp === 'net-ops'" type="button"
+                      :disabled="!persistedConvId || stream.sending.value || exportingSecurity"
+                      @click="runWorkspaceAction('export')">导出实操记录</button>
+            </div>
+          </n-popover>
+        </div>
+      </header>
+
+      <n-alert v-if="empMeta" type="error" :show-icon="false">{{ empMeta }}</n-alert>
 
       <n-alert v-if="deskToBind" type="info" :show-icon="false">
         {{ deskToBind.has_credentials ? '知应授权已失效。' : '查询个人工单前，请先绑定知应账号。' }}请勿在聊天中发送密钥。
@@ -161,10 +151,10 @@
         </section>
 
         <section v-else-if="!messages.length" class="chat-welcome" aria-label="新对话快捷问题">
-          <div class="welcome-avatar">{{ (currentEmployee?.name || 'AI').slice(0, 1) }}</div>
-          <h1>你好，我是{{ currentEmployee?.name || '数字员工' }}</h1>
-          <p class="welcome-role">{{ currentEmployee?.role || '你的数字员工助手' }}</p>
-          <p class="welcome-instruction">选择一个问题开始对话</p>
+          <span class="welcome-avatar"><EmployeeMark /></span>
+          <h1>与{{ currentEmployee?.name || '数字员工' }}开始对话</h1>
+          <p class="welcome-role">{{ currentEmployee?.role || '输入问题，开始与数字员工协作。' }}</p>
+          <p class="welcome-instruction">建议提问</p>
           <div class="quick-prompt-list">
             <button
               v-for="(prompt, index) in quickPrompts"
@@ -174,7 +164,6 @@
               :disabled="stream.sending.value || uploading"
               @click="askQuickPrompt(prompt)"
             >
-              <span class="prompt-mark" aria-hidden="true">✦</span>
               <span class="prompt-text">{{ prompt }}</span>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
             </button>
@@ -184,6 +173,7 @@
           v-for="(msg, idx) in messages" :key="idx"
           :msg="msg"
           :idx="idx"
+          :assistant-name="currentEmployee?.name || '数字员工'"
           ticket-actions
           :busy="stream.sending.value || uploading"
           @ticket-detail="viewDeskTicket"
@@ -219,6 +209,7 @@ import ConversationSidebar from '../components/chat/ConversationSidebar.vue'
 import PipelineSidebar from '../components/chat/PipelineSidebar.vue'
 import ChatMessage from '../components/chat/ChatMessage.vue'
 import InputBar from '../components/chat/InputBar.vue'
+import EmployeeMark from '../components/chat/EmployeeMark.vue'
 import { isCustomEmployee, routeNameForEmployee } from '../utils/employeeRoutes.js'
 
 defineOptions({ name: 'ChatView' })
@@ -312,6 +303,7 @@ const stageStates = reactive({})
 const stageDetail = reactive({})
 const historyOpen = ref(false)
 const executionOpen = ref(false)
+const settingsOpen = ref(false)
 const fullWidthMode = ref(false)
 try {
   fullWidthMode.value = localStorage.getItem('uniemployee-chat-width-mode') === 'full'
@@ -330,10 +322,19 @@ function closeDrawers() {
 }
 
 function toggleDrawer(which) {
+  settingsOpen.value = false
   const isOpen = which === 'history' ? historyOpen.value : executionOpen.value
   closeDrawers()
   if (!isOpen && which === 'history') historyOpen.value = true
   if (!isOpen && which === 'execution') executionOpen.value = true
+}
+
+function runWorkspaceAction(action) {
+  settingsOpen.value = false
+  if (action === 'execution') toggleDrawer('execution')
+  else if (action === 'trace') openTrace()
+  else if (action === 'width') toggleWidthMode()
+  else if (action === 'export') void exportSecurityRecords()
 }
 
 /* ---------- 模型选择 ---------- */
@@ -347,7 +348,7 @@ const modelOptions = computed(() =>
 // 不应在本页可被选择（否则会丢失定制上下文如数据源/SQL 工具注入）。
 const empOptions = computed(() => employees.value
   .filter(e => props.employeeId ? e.id === props.employeeId : !isCustomEmployee(e))
-  .map(e => ({ label: e.role || e.name, value: e.id })))
+  .map(e => ({ label: e.name || e.role, value: e.id })))
 const currentEmployee = computed(() => employees.value.find(e => e.id === currentEmp.value) || null)
 const quickPrompts = computed(() => {
   const configured = Array.isArray(currentEmployee.value?.quick_prompts)
@@ -654,7 +655,7 @@ async function selectEmployee(empId, { syncUrl = true, replaceUrl = false } = {}
   persistedConvId.value = null
   messages.value = []
   stream.resetPipeline()
-  empMeta.value = '已切换到该员工（记忆跨会话保留）'
+  empMeta.value = ''
   await loadHistory(empId)
   if (syncUrl) await setChatUrl({ emp: empId }, replaceUrl)
   return true
@@ -757,26 +758,48 @@ onBeforeUnmount(() => {
   height: 100%;
   min-height: 0;
   overflow: hidden;
+  background: #f6f8fb;
 }
 .chat-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .chat-header {
-  min-height: 58px;
-  padding: 8px 20px;
-  border-bottom: 1px solid #e2e8f0;
+  min-height: 70px;
+  padding: 10px clamp(16px, 2.6vw, 36px);
+  border-bottom: 1px solid #dfe6ef;
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 14px;
   background: #ffffff;
 }
-.chat-header :deep(svg) { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
-.employee-select { width: 220px; flex: 0 0 auto; }
-.new-conversation-button { flex: 0 0 auto; }
-.model-select { width: 170px; flex: 0 0 auto; }
-.emp-meta { font-size: 12px; color: #64748b; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.msgs { flex: 1; overflow-y: auto; padding: 28px clamp(24px, 4vw, 72px) 18px; min-height: 0; }
-.message-lane { width: min(100%, 1080px); min-height: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+.employee-identity { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.header-mark { width: 38px; height: 38px; border-radius: 10px; flex: 0 0 auto; }
+.identity-copy { min-width: 0; }
+.identity-name, .identity-switch { color: #19283d; font-size: 16px; font-weight: 650; line-height: 1.3; }
+.identity-name, .identity-role, .identity-switch span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.identity-switch { display: flex; align-items: center; gap: 4px; max-width: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; text-align: left; }
+.identity-switch svg { width: 15px; height: 15px; flex: 0 0 auto; fill: none; stroke: #687b92; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.identity-role { color: #617187; font-size: 12px; line-height: 1.45; margin-top: 2px; }
+.workspace-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.workspace-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 34px; padding: 0 10px; border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: #485a70; font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.workspace-button svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.workspace-button:hover, .identity-switch:hover { background: #f0f4f9; }
+.new-conversation-button { color: #2459b5; background: #f2f6ff; border-color: #d5e3ff; }
+.new-conversation-button:hover { background: #e6efff; }
+.icon-button { width: 34px; padding: 0; }
+.workspace-button:disabled, .workspace-settings button:disabled { opacity: .45; cursor: not-allowed; }
+.workspace-button:focus-visible, .identity-switch:focus-visible, .workspace-settings button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.workspace-settings { width: 208px; display: flex; flex-direction: column; gap: 2px; }
+.model-setting { display: grid; gap: 6px; padding: 3px 4px 10px; margin-bottom: 4px; border-bottom: 1px solid #e2e8f0; }
+.model-setting label { color: #53647a; font-size: 12px; font-weight: 600; }
+.workspace-settings button { border: 0; background: transparent; border-radius: 6px; text-align: left; padding: 8px; color: #33465d; font: inherit; font-size: 13px; cursor: pointer; }
+.workspace-settings button:hover:not(:disabled) { background: #f0f4f9; }
+.msgs { flex: 1; overflow-y: auto; padding: 28px clamp(16px, 3vw, 48px) 16px; min-height: 0; }
+.message-lane { width: min(100%, 920px); min-height: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 26px; }
 .chat-layout.full-width-mode .message-lane { width: 100%; max-width: none; }
-.market-intel-meta { color: #147b78; font-weight: 600; }
 .market-research-unavailable { width: min(100%, 620px); margin: auto; padding: 48px 20px; text-align: center; }
 .market-research-unavailable h1 { margin: 0 0 9px; color: #203a46; font-size: 20px; }
 .market-research-unavailable p { margin: 0; color: #687d85; font-size: 13px; line-height: 1.7; }
@@ -812,44 +835,46 @@ onBeforeUnmount(() => {
 .research-method li > span { padding-top: 1px; color: #147b78; font-size: 12px; font-weight: 650; }
 .research-method li p { margin: 0; color: #5c6f7a; font-size: 12px; line-height: 1.65; }
 .research-footnote { margin: 19px 0 0; color: #809097; font-size: 11px; line-height: 1.6; }
-.chat-welcome { width: min(100%, 540px); margin: auto; padding: 18px 0 10vh; text-align: center; transform: translateY(-3vh); }
-.welcome-avatar { display: grid; width: 58px; height: 58px; margin: 0 auto 16px; place-items: center; border-radius: 19px 19px 19px 6px; background: linear-gradient(145deg, #eef2ff, #dbeafe); color: #3157c8; font-size: 24px; font-weight: 700; box-shadow: inset 0 0 0 1px rgba(49, 87, 200, .08); }
-.chat-welcome h1 { margin: 0; color: #172033; font-size: 21px; font-weight: 650; letter-spacing: -.02em; }
-.welcome-role { margin: 7px 0 0; color: #64748b; font-size: 13px; }
-.welcome-instruction { margin: 20px 0 12px; color: #94a3b8; font-size: 12px; }
-.quick-prompt-list { display: flex; flex-direction: column; gap: 8px; text-align: left; }
-.quick-prompt { display: flex; width: 100%; min-height: 48px; align-items: center; gap: 12px; padding: 11px 14px; border: 1px solid #edf0f5; border-radius: 11px; background: #fafbfc; color: #334155; cursor: pointer; text-align: left; transition: border-color .15s, background .15s, transform .15s; }
-.quick-prompt:hover:not(:disabled) { border-color: #c7d2fe; background: #f6f8ff; transform: translateY(-1px); }
+.chat-welcome { width: min(100%, 680px); margin: auto; padding: 24px 0 7vh; text-align: left; }
+.welcome-avatar { display: block; width: 46px; height: 46px; margin: 0 0 17px; border-radius: 12px; }
+.chat-welcome h1 { margin: 0; color: #19283d; font-size: clamp(22px, 2.3vw, 28px); font-weight: 650; letter-spacing: -.035em; line-height: 1.35; }
+.welcome-role { margin: 7px 0 0; color: #53667c; font-size: 14px; line-height: 1.65; }
+.welcome-instruction { margin: 28px 0 10px; color: #53667c; font-size: 12px; font-weight: 600; }
+.quick-prompt-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; text-align: left; }
+.quick-prompt { display: flex; width: 100%; min-height: 58px; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid #dce4ed; border-radius: 10px; background: #fff; color: #2e4057; cursor: pointer; text-align: left; transition: border-color .15s, background .15s; }
+.quick-prompt:hover:not(:disabled) { border-color: #aac4f2; background: #f8faff; }
 .quick-prompt:focus-visible { outline: 2px solid #3157c8; outline-offset: 2px; }
 .quick-prompt:disabled { cursor: wait; opacity: .55; }
-.prompt-mark { color: #635bdb; font-size: 17px; line-height: 1; }
-.prompt-text { min-width: 0; flex: 1; font-size: 13px; line-height: 1.5; }
+.prompt-text { min-width: 0; flex: 1; font-size: 14px; line-height: 1.5; }
 .quick-prompt svg { width: 16px; height: 16px; fill: none; stroke: #64748b; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .drawer-backdrop { position: absolute; inset: 0; z-index: 30; border: 0; background: rgba(15, 23, 42, 0.2); cursor: default; }
 
 @media (max-width: 900px) {
-  .chat-header { padding: 8px 12px; gap: 8px; }
-  .employee-select { width: 190px; }
-  .model-select { width: 140px; }
-  .msgs { padding: 20px 18px 14px; }
-  .emp-meta { display: none; }
+  .msgs { padding: 22px 18px 14px; }
 }
 
 @media (max-width: 640px) {
-  .chat-header { min-height: 54px; }
-  .new-conversation-button { width: 34px; padding: 0; }
-  .new-conversation-button span { display: none; }
-  .employee-select { flex: 1 1 auto; width: auto; min-width: 0; }
-  .model-select, .execution-button, .trace-button, .layout-mode-button { display: none; }
-  .chat-header > :deep(.n-button) { flex-shrink: 0; }
+  .chat-header { min-height: 56px; padding: 8px 10px; gap: 6px; }
+  .employee-identity { gap: 7px; }
+  .header-mark { width: 30px; height: 30px; border-radius: 8px; }
+  .identity-name, .identity-switch { font-size: 14px; }
+  .identity-role { display: none; }
+  .workspace-actions { gap: 2px; }
+  .workspace-button { width: 30px; height: 32px; padding: 0; }
+  .workspace-button span { display: none; }
+  .workspace-button svg { width: 16px; height: 16px; }
   .msgs { padding: 16px 12px 10px; }
-  .message-lane { gap: 8px; }
-  .chat-welcome { width: min(100%, 480px); padding: 12px 4px 8vh; }
-  .chat-welcome h1 { font-size: 19px; }
+  .message-lane { gap: 20px; }
+  .chat-welcome { padding: 16px 0 5vh; }
+  .quick-prompt-list { grid-template-columns: 1fr; gap: 8px; }
+  .quick-prompt { min-height: 48px; }
   .market-research-welcome { padding: 16px 0 24px; }
   .research-entry-grid { grid-template-columns: 1fr; gap: 22px; }
   .research-framework { gap: 8px; margin: 20px 0 24px; }
   .research-framework i { width: 13px; }
   .research-method { padding: 15px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .quick-prompt { transition: none; }
 }
 </style>

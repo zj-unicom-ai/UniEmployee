@@ -1,6 +1,9 @@
 <!-- 管理后台布局：左侧导航侧栏 + 顶部栏 + 内容区（含 keep-alive 缓存） -->
 <template>
-  <n-layout has-sider class="main-layout">
+  <n-layout has-sider class="main-layout" :class="{ 'chat-workspace': route.name === 'chat', 'nav-collapsed': collapsed }"
+            @keydown.esc="closeMobileNavigation">
+    <button v-if="isChatMobile && !collapsed" class="mobile-navigation-backdrop" type="button"
+            aria-label="关闭导航" @click="collapsed = true"></button>
     <!-- 侧边栏 -->
     <n-layout-sider
       bordered
@@ -8,6 +11,8 @@
       :collapsed-width="64"
       collapse-mode="width"
       v-model:collapsed="collapsed"
+      :inert="isChatMobile && collapsed"
+      :aria-hidden="isChatMobile && collapsed ? true : undefined"
     >
       <div class="logo-area" @click="router.push({ name: 'home' })">
         <div class="logo-mark">U</div>
@@ -48,7 +53,8 @@
       <!-- 顶栏 -->
       <n-layout-header bordered class="app-header">
         <div class="header-left">
-          <n-button text @click="collapsed = !collapsed" class="collapse-btn">
+          <n-button text @click="collapsed = !collapsed" class="collapse-btn"
+                    :aria-label="collapsed ? '展开导航' : '收起导航'" :aria-expanded="!collapsed">
             <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><path d="M4 5h12M4 10h8M4 15h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
           </n-button>
           <span class="page-title">{{ currentPageTitle }}</span>
@@ -87,9 +93,16 @@ const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
 const collapsed = ref(false)
+const narrowScreen = ref(false)
+const isChatMobile = computed(() => route.name === 'chat' && narrowScreen.value)
+
+function closeMobileNavigation() {
+  if (isChatMobile.value) collapsed.value = true
+}
 
 function collapseNavOnNarrowScreen() {
-  if (window.innerWidth <= 768) collapsed.value = true
+  narrowScreen.value = window.innerWidth <= 768
+  if (narrowScreen.value) collapsed.value = true
 }
 
 onMounted(() => {
@@ -204,6 +217,7 @@ const menuOptions = computed(() => {
 })
 
 function onMenuSelect(key) {
+  if (isChatMobile.value) collapsed.value = true
   if (key === 'landing') {
     router.push({ name: 'landing' })
     return
@@ -243,6 +257,10 @@ function onUserMenuSelect(key) {
 <style scoped>
 .main-layout {
   height: 100vh;
+}
+.mobile-navigation-backdrop {
+  position: fixed; inset: 0; z-index: 50;
+  border: 0; background: rgba(15, 23, 42, .36); cursor: default;
 }
 
 /* 侧边栏 */
@@ -360,6 +378,14 @@ function onUserMenuSelect(key) {
   .app-header { padding: 0 12px; }
   .header-left { gap: 8px; }
   .user-name { display: none; }
+}
+
+@media (max-width: 768px) {
+  .chat-workspace :deep(.n-layout-sider) {
+    position: fixed; inset: 0 auto 0 0; z-index: 60;
+    height: 100dvh; box-shadow: 8px 0 28px rgba(15, 23, 42, .16);
+  }
+  .chat-workspace.nav-collapsed :deep(.n-layout-sider) { visibility: hidden; }
 }
 
 /* 内容区 */

@@ -13,7 +13,7 @@ emit: rated(msg, rating, reason)
         <div v-if="msg.content" class="msg-text">{{ msg.content }}</div>
         <div v-if="msg.attachments && msg.attachments.length" class="user-atts">
           <span v-for="(a, ai) in msg.attachments" :key="ai" class="user-att" :title="a.path">
-            📎 {{ a.name }}<span v-if="a.size" class="user-att-size">（{{ fmtSize(a.size) }}）</span>
+            {{ a.name }}<span v-if="a.size" class="user-att-size">（{{ fmtSize(a.size) }}）</span>
           </span>
         </div>
       </div>
@@ -27,6 +27,9 @@ emit: rated(msg, rating, reason)
 
     <!-- Bot 消息 -->
     <div v-else class="msg-wrapper bot-wrapper">
+      <span class="assistant-mark"><EmployeeMark /></span>
+      <div class="assistant-content">
+      <div class="assistant-heading">{{ assistantName }}</div>
       <div class="msg bot" :class="{ 'has-desk-result': hasDeskResult }">
         <DeskTicketResult v-if="hasDeskResult" :result="msg.deskResult" :actions="ticketActions"
                           :busy="busy" @detail="$emit('ticket-detail', $event)" />
@@ -85,8 +88,8 @@ emit: rated(msg, rating, reason)
       <n-collapse v-if="msg.trace && msg.trace.length" :default-expanded-names="msg.traceExpanded ? ['t'] : []" class="trace-collapse">
         <n-collapse-item name="t">
           <template #header>
-            <span class="trace-badge">思考 / 工具</span>
-            <span class="trace-count">（{{ msg.trace.length }} 项）</span>
+            <span class="trace-badge">执行过程</span>
+            <span class="trace-count">{{ msg.trace.length }} 项</span>
           </template>
           <div v-for="(t, ti) in msg.trace" :key="ti" class="trace-item" :class="t.type">
             <template v-if="t.type === 'think'">
@@ -97,7 +100,7 @@ emit: rated(msg, rating, reason)
             </template>
             <template v-else-if="t.type === 'tool'">
               <div class="tool-box" :class="{ 'tool-error': t.status === 'error' }">
-                <b>🔧 {{ t.name }}</b>
+                <b>{{ t.name }}</b>
                 <span v-if="t.args">({{ t.args }})</span>
                 <span v-if="t.status === 'start'"> 调用中…</span>
                 <span v-else-if="t.status === 'error'" class="tool-status-err"> ✗ 失败</span>
@@ -142,6 +145,7 @@ emit: rated(msg, rating, reason)
         </div>
         <div v-else class="approval-resolved">{{ msg.approval.resolved }}</div>
       </div>
+      </div>
     </div>
   </div>
 </template>
@@ -153,6 +157,7 @@ import { useMessage } from 'naive-ui'
 import ReasonPopover from './ReasonPopover.vue'
 import FileCard from './FileCard.vue'
 import DeskTicketResult from './DeskTicketResult.vue'
+import EmployeeMark from './EmployeeMark.vue'
 import ReportViewer from '../agent/analyst/ReportViewer.vue'
 
 const props = defineProps({
@@ -160,6 +165,7 @@ const props = defineProps({
   idx: { type: Number, required: true },
   ticketActions: { type: Boolean, default: false },
   busy: { type: Boolean, default: false },
+  assistantName: { type: String, default: '数字员工' },
 })
 defineEmits(['rate', 'approve', 'reject', 'retry', 'ticket-detail'])
 
@@ -208,32 +214,35 @@ function subagentStatusText(status) {
 
 <style scoped>
 .user-skills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; font-size: 12px; opacity: .8; }
-.msg-wrapper { display: flex; flex-direction: column; gap: 2px; }
+.msg-wrapper { display: flex; flex-direction: column; gap: 5px; }
 /* 用户消息：wrapper 撑满整行（时间/按钮贴真正的右边缘），宽度限制放在气泡上保持聊天气泡感；
    bot 回复（长文/表格/代码）放宽到接近全宽，避免右侧大片空白 */
 .user-wrapper { align-self: stretch; align-items: flex-end; }
-.bot-wrapper { width: 100%; max-width: 100%; align-self: stretch; align-items: flex-start; position: relative; }
+.bot-wrapper { width: 100%; max-width: 100%; align-self: stretch; align-items: flex-start; position: relative; flex-direction: row; gap: 11px; }
+.assistant-mark { width: 34px; height: 34px; flex: 0 0 auto; border-radius: 9px; }
+.assistant-content { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.assistant-heading { color: #263950; font-size: 14px; line-height: 1.4; font-weight: 650; padding-top: 1px; }
 .file-list { width: 100%; max-width: 100%; align-self: stretch; min-width: 0; }
 .report-archive-note { display: flex; align-items: center; gap: 8px; margin: 7px 0 2px; padding: 7px 10px; border: 1px solid #e6e9f3; border-radius: 9px; background: #fafbfe; color: #6c7488; font-size: 11px; }
 .archive-mark { display: grid; width: 16px; height: 16px; flex: 0 0 auto; place-items: center; border-radius: 50%; background: #e7f5ed; color: #36875b; font-size: 10px; }
 .report-archive-note :deep(.n-button) { margin-left: auto; color: #6558bf; }
-.msg { padding: 12px 16px; border-radius: 16px; font-size: 14px; line-height: 1.7; word-break: break-word; animation: msg-in 0.25s ease-out; }
+.msg { padding: 12px 16px; border-radius: 14px; font-size: 15px; line-height: 1.75; overflow-wrap: anywhere; }
 @keyframes msg-in {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
-.msg.user { align-self: flex-end; max-width: 76%; background: linear-gradient(135deg, #3b82f6, #2563eb); color: #fff; border-bottom-right-radius: 4px; }
+.msg.user { align-self: flex-end; max-width: min(76%, 640px); padding: 10px 15px; background: #e7efff; color: #213e6b; border: 1px solid #d6e4ff; border-bottom-right-radius: 4px; }
 .user-atts { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .user-att {
-  background: rgba(255,255,255,0.18); border: 1px solid rgba(255,255,255,0.35);
+  background: #f4f7ff; border: 1px solid #cadbf8;
   border-radius: 6px; padding: 3px 8px; font-size: 12px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .user-att-size { opacity: 0.75; }
-.msg.bot { width: 100%; align-self: flex-start; background: #ffffff; border: 1px solid #e2e8f0; border-bottom-left-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,0.02); }
+.msg.bot { width: 100%; min-width: 0; align-self: flex-start; padding: 0; border: 0; border-radius: 0; background: transparent; color: #26364b; }
 .msg.bot.has-desk-result { padding: 0; border: 0; background: transparent; box-shadow: none; }
-.msg-meta { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #94a3b8; }
-.msg-copy { cursor: pointer; opacity: 0.5; transition: opacity 0.15s; font-size: 12px; line-height: 1; position: relative; border: 0; padding: 4px; background: transparent; color: inherit; display: inline-flex; }
+.msg-meta { display: flex; align-items: center; gap: 4px; font-size: 11px; color: #66788e; }
+.msg-copy { cursor: pointer; opacity: 0.8; transition: opacity 0.15s; font-size: 12px; line-height: 1; position: relative; border: 0; border-radius: 5px; padding: 5px; background: transparent; color: inherit; display: inline-flex; }
 .msg-copy:hover { opacity: 1; }
 .msg-copy:focus-visible, .eval-btn:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
 .msg-loading { font-size: 24px; line-height: 1; letter-spacing: 2px; color: #3b82f6; }
@@ -244,9 +253,12 @@ function subagentStatusText(status) {
 @keyframes loading-pulse { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
 
 /* markdown 排版 */
-.md :deep(h1), .md :deep(h2), .md :deep(h3) { line-height: 1.3; margin: 14px 0 8px; font-weight: 600; }
+.md { min-width: 0; }
+.md :deep(h1), .md :deep(h2), .md :deep(h3) { line-height: 1.35; margin: 16px 0 8px; font-weight: 650; color: #1c304a; }
 .md :deep(h1) { font-size: 19px; } .md :deep(h2) { font-size: 17px; } .md :deep(h3) { font-size: 15px; }
 .md :deep(p) { margin: 8px 0; }
+.md :deep(> :first-child) { margin-top: 0; }
+.md :deep(> :last-child) { margin-bottom: 0; }
 .md :deep(ul), .md :deep(ol) { margin: 8px 0; padding-left: 22px; }
 .md :deep(li) { margin: 4px 0; }
 .md :deep(a) { color: #3b82f6; }
@@ -254,15 +266,18 @@ function subagentStatusText(status) {
 .md :deep(pre) { background: #1e293b; color: #e2e8f0; padding: 12px 14px; border-radius: 8px; overflow-x: auto; margin: 10px 0; }
 .md :deep(pre code) { background: none; padding: 0; color: inherit; }
 .md :deep(blockquote) { border-left: 3px solid #cbd5e1; margin: 8px 0; padding: 2px 12px; color: #64748b; }
-.md :deep(table) { border-collapse: collapse; margin: 10px 0; font-size: 13px; }
+.md :deep(table) { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin: 10px 0; font-size: 13px; }
+.md :deep(img) { max-width: 100%; height: auto; }
 .md :deep(th), .md :deep(td) { border: 1px solid #e2e8f0; padding: 5px 10px; text-align: left; }
 .md :deep(th) { background: #f8fafc; }
 .md :deep(strong) { font-weight: 600; }
 
 /* trace 折叠 */
 .trace-collapse { align-self: stretch; }
-.trace-badge { background: #f1f5f9; border-radius: 10px; padding: 1px 8px; font-size: 11px; color: #64748b; }
-.trace-count { font-size: 11px; color: #94a3b8; margin-left: 6px; }
+.trace-badge { font-size: 12px; font-weight: 550; color: #53677f; }
+.trace-count { font-size: 11px; color: #66788e; margin-left: 7px; }
+.trace-collapse :deep(.n-collapse-item) { border-top: 0; }
+.trace-collapse :deep(.n-collapse-item__header) { padding: 5px 0; }
 .trace-item { margin-bottom: 6px; }
 .think-box {
   font-size: 12.5px; color: #64748b; background: #f8fafc;
@@ -322,4 +337,16 @@ function subagentStatusText(status) {
 .eval-btn:hover { background: #f1f5f9; color: #475569; transform: scale(1.1); }
 .eval-btn.evaluated-up { color: #10b981; background: #ecfdf5; }
 .eval-btn.evaluated-down { color: #ef4444; background: #fef2f2; }
+@media (max-width: 640px) {
+  .bot-wrapper { gap: 8px; }
+  .assistant-mark { width: 27px; height: 27px; border-radius: 7px; }
+  .assistant-heading { font-size: 13px; }
+  .msg { font-size: 14px; }
+  .msg.user { max-width: 88%; padding: 8px 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading-dot, .subagent-running, .approval-card { animation: none; }
+  .msg-copy, .eval-btn { transition: none; }
+  .eval-btn:hover { transform: none; }
+}
 </style>

@@ -139,7 +139,7 @@
           </section>
 
           <template v-for="(msg, idx) in messages" :key="idx">
-            <ChatMessage :msg="msg" :idx="idx" />
+            <ChatMessage :msg="msg" :idx="idx" assistant-name="小数" />
             <SqlViewer v-if="msg.sql" :sql="msg.sql" class="sql-viewer" />
           </template>
         </div>
