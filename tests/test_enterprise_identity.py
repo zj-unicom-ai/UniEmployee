@@ -287,20 +287,25 @@ def test_real_enterprise_gateway(settings, monkeypatch, tmp_path, sms_sink, mobi
         monkeypatch.setenv("ZHIYING_IDENTITY_KIND", "platform_user_id")
         monkeypatch.setenv("OIDC_ISSUER", "")
 
-    def bind_mobile(client, app, name):
+    sessions = {}
+
+    def phone_login(client, app, name):
         prefix = "/api/mobile" if app == "zhiying" else "/api/auth/mobile"
         phone = phones[name]
-        result = client.post(prefix+"/send", json={"phone": phone}).raise_for_status()
+        path = prefix+"/login"
+        result = client.post(path+"/send", json={"phone": phone}).raise_for_status()
         assert result.json() == {"ok": True}
-        assert client.post(prefix+"/send", json={"phone": phone}).status_code == 429
-        assert client.get(prefix).json()["pending_suffix"] == phone[-4:]
-        code = sms_sink[app, phone]
-        assert code == "123456"
-        assert client.post(prefix+"/verify", json={"phone": phone, "code": "invalid"}).status_code == 400
-        data = {"phone": phone, "code": code}
-        client.post(prefix+"/verify", json=data).raise_for_status()
-        assert client.post(prefix+"/verify", json=data).status_code == 400
+        assert client.post(path+"/send", json={"phone": phone}).status_code == 429
+        assert sms_sink[app, phone] == "123456"
+        assert client.post(path, json={"phone": phone, "code": "000000"}).status_code == 400
+        data = {"phone": phone, "code": "123456"}
+        response = client.post(path, json=data).raise_for_status().json()
+        if app == "uniemployee":
+            sessions[name] = response["token"]
+            client.headers["Authorization"] = "Bearer " + response["token"]
+        assert client.post(path, json=data).status_code == 400
         assert client.get(prefix).json()["suffix"] == phone[-4:]
+        return response
 
     env = {**os.environ, "ZHIYING_DELEGATION_TENANTS": "default"}
     with subprocess.Popen(
@@ -329,10 +334,9 @@ def test_real_enterprise_gateway(settings, monkeypatch, tmp_path, sms_sink, mobi
                 assert all(not users[n]["phone_verified"] for n in phones)
             for name in ("linxiao", "lisi"):
                 with httpx.Client(base_url=base, trust_env=False) as client:
-                    user = client.post("/api/login", json=accounts[name]).raise_for_status().json()
+                    user = (phone_login(client, "zhiying", name) if mobile else
+                            client.post("/api/login", json=accounts[name]).raise_for_status().json())
                     ids[name] = user["id"]
-                    if mobile:
-                        bind_mobile(client, "zhiying", name)
                     client.post("/api/tickets", json={
                         "title": "企业测试-" + name, "description": "隔离验证",
                         "department": "信息技术部", "key": str(uuid.uuid4()),
@@ -359,7 +363,6 @@ def test_real_enterprise_gateway(settings, monkeypatch, tmp_path, sms_sink, mobi
                         from app import auth
                         from app.main import app
                         from scripts.uniconnect.lab import serve
-                        from test_zhiying_self_service import client_at
                         password = secrets.token_urlsafe(20)
                         mgr = catalog.users.create_user("mobile-admin", auth.hash_password(password), role="admin")
                         headers = {"Authorization": "Bearer "+auth.create_token(catalog.get_user(mgr))}
@@ -370,8 +373,8 @@ def test_real_enterprise_gateway(settings, monkeypatch, tmp_path, sms_sink, mobi
                         assert all(desk_phones({})[n]["phone_verified"] for n in phones)
                         with serve(app, "off") as web:
                             for n in phones:
-                                with client_at(f"http://127.0.0.1:{web}", n, password) as client:
-                                    bind_mobile(client, "uniemployee", n)
+                                with httpx.Client(base_url=f"http://127.0.0.1:{web}", trust_env=False) as client:
+                                    phone_login(client, "uniemployee", n)
                     else:
                         a, b = sso("E001"), sso("E002")
                     if not mobile:
@@ -426,7 +429,7 @@ def test_real_enterprise_gateway(settings, monkeypatch, tmp_path, sms_sink, mobi
                         asyncio.run(ent.directory("default", "create", "E001", ids["linxiao"]))
                     with serve(app, "off") as web:
                         for user_id, name, other in ((a, "linxiao", "lisi"), (b, "lisi", "linxiao")):
-                            token = auth.create_token(catalog.get_user(user_id))
+                            token = sessions[name] if mobile else auth.create_token(catalog.get_user(user_id))
                             with httpx.Client(base_url=f"http://127.0.0.1:{web}", trust_env=False,
                                               timeout=60, headers={"Authorization": "Bearer " + token}) as client:
                                 answer = chat(client)
@@ -530,3 +533,50 @@ def test_admin_mobile_lifecycle(settings, monkeypatch, sms_sink):
     assert ent.identity(uid,"default")["mobile"] == "+86"+second["phone"]
     admin.put(url, json={"phone":""}).raise_for_status()
     assert "mobile" not in ent.identity(uid,"default")
+
+
+def test_phone_login_local_only_and_revision(settings, monkeypatch):
+    from app.main import app
+    from app.routes import mobile
+    from app.routes import auth as login_routes
+    monkeypatch.setattr(login_routes, "_LOGIN_FAILS", {})
+    monkeypatch.setattr(mobile, "_sent", {})
+    monkeypatch.setattr(mobile, "_pending", {})
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("LOCAL_SMS_TEST", "1")
+    monkeypatch.setenv("OIDC_ISSUER", "")
+    monkeypatch.setenv("ENTERPRISE_TENANT_ID", "default")
+    monkeypatch.delenv("SMS_TOKEN", raising=False)
+    monkeypatch.delenv("SMS_URL", raising=False)
+    phone = "+8613800000099"
+    uid = catalog.users.create_user("local-login", "!test", phone=phone)
+    client = TestClient(app, base_url="http://localhost", client=("127.0.0.1", 1234))
+    path = "/api/auth/mobile/login"
+    payload = {"phone":phone, "code":"123456"}
+
+    def send():
+        mobile._sent.clear()
+        return client.post(path+"/send", json={"phone":phone})
+
+    assert client.post(path, json=payload).status_code == 400
+    send().raise_for_status()
+    assert client.post(path, json=payload, headers={"X-Forwarded-For":"192.0.2.1"}).status_code == 400
+    monkeypatch.setenv("APP_ENV", "production")
+    assert client.post(path, json=payload).status_code == 400
+    assert send().status_code == 503
+    monkeypatch.setenv("APP_ENV", "development")
+    result = client.post(path, json=payload).raise_for_status().json()
+    assert result["user"]["id"] == uid
+    assert client.post(path, json=payload).status_code == 400
+    row = mobile.registration(catalog.get_user(uid))
+    assert row["revision"].startswith("confirmed:")
+    send().raise_for_status()
+    client.post(path, json=payload).raise_for_status()
+    assert mobile.registration(catalog.get_user(uid))["revision"] == row["revision"]
+    send().raise_for_status()
+    with uc.transaction() as con:
+        catalog.users.set_mobile(con, "default", uid, phone)
+    assert client.post(path, json=payload).status_code == 400
+    send().raise_for_status()
+    catalog.update_user(uid, status="disabled")
+    assert client.post(path, json=payload).status_code == 400

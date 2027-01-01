@@ -1,4 +1,4 @@
-<!-- 登录页：用户名密码表单，成功跳转后台首页，需改密时跳改密页 -->
+<!-- 登录页：手机号或密码登录，成功跳转后台首页，需改密时跳改密页 -->
 <template>
   <div class="login-page">
     <!-- 装饰性背景 -->
@@ -15,7 +15,24 @@
         <p class="sub">企业级数字员工平台</p>
       </div>
 
-      <n-form ref="formRef" :model="form" :rules="rules" @keyup.enter="doLogin" class="login-form">
+      <div class="login-modes">
+        <button v-for="mode in [true,false]" :key="String(mode)" :aria-pressed="mobile === mode"
+          @click="mobile = mode; error = ''">{{ mode ? '手机号登录' : '密码登录' }}</button>
+      </div>
+      <form v-if="mobile" @submit.prevent="doLogin" class="mobile-form">
+        <n-input v-model:value="phone" size="large" placeholder="已登记的手机号"
+          :input-props="{autocomplete:'tel', inputmode:'tel'}" :maxlength="16"/>
+        <div class="code-row">
+          <n-input v-model:value="code" size="large" placeholder="6 位验证码" :maxlength="6"
+            :input-props="{autocomplete:'one-time-code', inputmode:'numeric'}"/>
+          <n-button size="large" :disabled="!phone.trim() || countdown > 0" :loading="sending" @click="sendCode">
+            {{ countdown ? countdown + ' 秒后重发' : '获取验证码' }}
+          </n-button>
+        </div>
+        <small>首次登录将验证预留手机号</small>
+        <button hidden type="submit">登录</button>
+      </form>
+      <n-form v-else ref="formRef" :model="form" :rules="rules" @keyup.enter="doLogin" class="login-form">
         <n-form-item path="username">
           <n-input
             v-model:value="form.username"
@@ -47,7 +64,7 @@
         @click="doLogin"
         class="login-btn"
       >
-        {{ ssoEnabled ? '紧急管理员登录' : '登 录' }}
+        {{ ssoEnabled && !mobile ? '紧急管理员登录' : '登 录' }}
       </n-button>
 
       <template v-if="ssoEnabled">
@@ -61,7 +78,7 @@
 </template>
 
 <script setup>
-import { onMounted, ref, reactive } from 'vue'
+import { onMounted, onUnmounted, ref, reactive } from 'vue'
 import api from '../api.js'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/auth.js'
@@ -69,6 +86,26 @@ import { useAuthStore } from '../stores/auth.js'
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
+
+const mobile = ref(true)
+const phone = ref('')
+const code = ref('')
+const countdown = ref(0)
+const sending = ref(false)
+let timer
+onUnmounted(() => clearInterval(timer))
+async function sendCode() {
+  if (sending.value || countdown.value) return
+  error.value = ''
+  sending.value = true
+  try {
+    await api.post('/auth/mobile/login/send', { phone: phone.value })
+    countdown.value = 60
+    timer = setInterval(() => { if (--countdown.value <= 0) clearInterval(timer) }, 1000)
+  } catch (e) {
+    error.value = e.response?.data?.detail || '验证码发送失败'
+  } finally { sending.value = false }
+}
 
 const form = reactive({ username: '', password: '' })
 const rules = {
@@ -104,11 +141,13 @@ function doSso() {
 }
 
 async function doLogin() {
-  if (!form.username || !form.password) { error.value = '请输入用户名和密码'; return }
+  if (loading.value) return
+  if (mobile.value && (!phone.value.trim() || code.value.length !== 6)) { error.value = '请输入手机号和 6 位验证码'; return }
+  if (!mobile.value && (!form.username || !form.password)) { error.value = '请输入用户名和密码'; return }
   error.value = ''
   loading.value = true
   try {
-    const data = await auth.login(form.username, form.password)
+    const data = mobile.value ? await auth.login(phone.value, code.value, true) : await auth.login(form.username, form.password)
     if (data.must_change_password) {
       router.push({ name: 'change-password', query: { next: route.query.next || '/app/home' } })
     } else {
@@ -124,6 +163,12 @@ async function doLogin() {
 </script>
 
 <style scoped>
+.login-modes { display:flex; margin-bottom:22px; border-bottom:1px solid #334155 }
+.login-modes button { flex:1; background:none; border:0; border-bottom:2px solid transparent; color:#94a3b8; cursor:pointer; padding:10px; font:inherit }
+.login-modes button[aria-pressed=true] { color:#93c5fd; border-color:#60a5fa }
+.mobile-form { display:grid; gap:16px; margin-bottom:20px; color:#94a3b8 }
+.code-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px }
+
 .login-page {
   height: 100vh;
   display: flex;

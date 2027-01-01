@@ -253,20 +253,41 @@ export function installEnterpriseDirectory(app, db, { tenants, env }) {
 function installMobile(app, db, env) {
   const pending = new Map(), sent = new Map();
   app.locals ??= {};
-  app.locals.clearMobileChallenge = uid => pending.delete(uid);
+  app.locals.clearMobileChallenge = uid => { pending.delete(uid); pending.delete("login:"+uid); };
+  const testMode = req => env.APP_ENV==="development" && env.LOCAL_SMS_TEST==="1" &&
+    env.NODE_ENV!=="production" && !env.SMS_URL && !env.SMS_TOKEN &&
+    ["127.0.0.1","::1","::ffff:127.0.0.1"].includes(req.socket.remoteAddress) &&
+    ["localhost","127.0.0.1"].includes(req.hostname) &&
+    !Object.keys(req.headers).some(k => /^(forwarded$|via$|x-real-ip$|x-forwarded-)/.test(k));
+  const requests = new Map();
+  app.locals.mobileLogin = (req,res,send,issue) => {
+    const phone = normalizeMobile(req.body?.phone);
+    if (!phone) return res.status(400).json({error:"手机号格式无效"});
+    const now = Date.now();
+    if (send) {
+      for (const [ip,times] of requests) if (times.at(-1)<=now-60000) requests.delete(ip);
+      const times = (requests.get(req.ip)||[]).filter(t=>t>now-60000);
+      if (times.length>=5) return res.status(429).json({error:"发送过于频繁"});
+      requests.set(req.ip,[...times,now]);
+    }
+    const user = db.prepare("SELECT u.id FROM users u JOIN verified_mobiles m ON m.account_id=u.id WHERE u.enabled=1 AND m.phone=?").get(phone);
+    if (!user) return send ? res.json({ok:true}) : res.status(400).json({error:"手机号或验证码无效"});
+    return send ? sendCode(req,res,user.id,true) : verifyCode(req,res,user.id,issue);
+  };
   const normalize = normalizeMobile;
   const registration = uid => db.prepare("SELECT phone,revision FROM verified_mobiles WHERE account_id=?").get(uid);
   app.get("/api/mobile", (req,res) => {
     const row = registration(req.user.id);
     const pending = row?.revision.startsWith("pending:");
     res.json({suffix: row && !pending ? row.phone.slice(-4) : "",
-      pending_suffix: pending ? row.phone.slice(-4) : "", enabled: !!(env.SMS_URL && env.SMS_TOKEN)});
+      pending_suffix: pending ? row.phone.slice(-4) : "", enabled: testMode(req) || !!(env.SMS_URL && env.SMS_TOKEN)});
   });
-  app.post("/api/mobile/send", async (req, res) => {
-    const phone = normalize(req.body?.phone), uid = req.user.id;
+  app.post("/api/mobile/send", (req,res) => sendCode(req,res,req.user.id,false));
+  async function sendCode(req,res,uid,login) {
+    const phone = normalize(req.body?.phone);
     if (!phone) return res.status(400).json({error:"手机号格式无效"});
     const row = registration(uid);
-    if (row && (row.phone !== phone || !row.revision.startsWith("pending:")))
+    if (!login && row && (row.phone !== phone || !row.revision.startsWith("pending:")))
       return res.status(409).json({error:"请核对预留号码或联系管理员重置"});
     const now = Date.now();
     for (const [key, times] of sent) if (now-times.at(-1)>=3600000) sent.delete(key);
@@ -278,9 +299,11 @@ function installMobile(app, db, env) {
       sent.set(key, times);
     }
     for (const key of [uid, phone]) sent.get(key).push(now);
-    const code = (app.locals.mobileCodeGenerator ?? (() => String(randomInt(1000000)).padStart(6,"0")))();
-    const item = {phone, code, revision:row?.revision, expires: now+300000, attempts:5};
-    pending.set(uid,item);
+    const local = testMode(req);
+    const code = local ? "123456" : (app.locals.mobileCodeGenerator ?? (() => String(randomInt(1000000)).padStart(6,"0")))();
+    const item = {phone, code, local, revision:row?.revision, expires: now+300000, attempts:5};
+    pending.set(login ? "login:"+uid : uid,item);
+    if (local) { item.sent=true; return res.json({ok:true}); }
     try {
       const url = new URL(env.SMS_URL);
       if (!env.SMS_TOKEN || !(url.protocol==="https:" || (url.protocol==="http:" && url.hostname==="127.0.0.1")))
@@ -294,15 +317,23 @@ function installMobile(app, db, env) {
     } catch {
       res.status(503).json({error:"短信发送失败"});
     }
-  });
-  app.post("/api/mobile/verify", (req,res) => {
-    const uid=req.user.id, item=pending.get(uid), phone=normalize(req.body?.phone);
-    if (!item?.sent || item.expires<=Date.now()) return res.status(400).json({error:"请重新获取验证码"});
+  }
+  app.post("/api/mobile/verify", (req,res) => verifyCode(req,res,req.user.id,null));
+  function verifyCode(req,res,uid,issue) {
+    const key=issue ? "login:"+uid : uid;
+    const item=pending.get(key), phone=normalize(req.body?.phone);
+    if (!item?.sent || item.local!==testMode(req) || item.expires<=Date.now()) return res.status(400).json({error:"请重新获取验证码"});
     const code=req.body?.code;
     const valid = phone===item.phone && typeof code==="string" && /^[0-9]{6}$/.test(code) &&
       timingSafeEqual(Buffer.from(code),Buffer.from(item.code));
-    if (--item.attempts===0 || valid) pending.delete(uid);
+    if (--item.attempts===0 || valid) pending.delete(key);
     if (!valid) return res.status(400).json({error:"验证码无效"});
+    if (issue) {
+      const row = registration(uid);
+      if (!row || row.revision!==item.revision || row.phone!==phone)
+        return res.status(400).json({error:"请重新获取验证码"});
+      if (!row.revision.startsWith("pending:")) return issue({id:uid},res);
+    }
     const result = item.revision
       ? db.prepare("UPDATE verified_mobiles SET revision=? WHERE account_id=? AND phone=? AND revision=?")
           .run("confirmed:"+randomUUID(),uid,phone,item.revision)
@@ -310,8 +341,9 @@ function installMobile(app, db, env) {
           .run(uid,phone,randomUUID());
     if (!result.changes)
       return res.status(409).json({error:"已有绑定，请联系管理员核验"});
+    if (issue) return issue({id:uid},res);
     res.json({ok:true});
-  });
+  }
 }
 
 export function normalizeMobile(raw) {
