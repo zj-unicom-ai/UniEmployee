@@ -1,0 +1,35 @@
+--- a/auth.js
++++ b/auth.js
+@@ -201,8 +201,10 @@
+   );
+   app.get("/api/users", (req, res) =>
+     res.json(db.prepare("SELECT " + profile + `, substr(m.phone,-4) AS phone_suffix,
+-      CASE WHEN m.revision IS NOT NULL AND m.revision NOT LIKE 'pending:%' THEN 1 ELSE 0 END AS phone_verified
+-      FROM users LEFT JOIN verified_mobiles m ON m.account_id=users.id ORDER BY id`).all()),
++      CASE WHEN m.revision IS NOT NULL AND m.revision NOT LIKE 'pending:%' THEN 1 ELSE 0 END AS phone_verified,
++      CASE WHEN ?=1 AND users.role='employee' AND users.enabled=1
++        AND m.revision GLOB 'pending:*' AND length(m.revision)=51 THEN 1 ELSE 0 END AS trusted_registration
++      FROM users LEFT JOIN verified_mobiles m ON m.account_id=users.id ORDER BY id`).all(+(process.env.ZHIYING_AUTO_MOBILE==="1" && process.env.ZHIYING_TRUST_ADMIN_MOBILE==="1"))),
+   );
+   app.post("/api/users", (req, res) => {
+     const x = z
+--- a/public/account.js
++++ b/public/account.js
+@@ -50,7 +50,7 @@
+   };
+ }
+ function mobileLabel(x) {
+-  return x.phone_suffix ? "****" + x.phone_suffix + (x.phone_verified ? " · 已验证" : " · 待验证") : "未登记";
++  return x.phone_suffix ? "****" + x.phone_suffix + (x.phone_verified ? " · 已验证" : x.trusted_registration ? " · 管理员预登记（可匹配）" : " · 待验证") : "未登记";
+ }
+ async function usersPage() {
+   const users = await api("users");
+@@ -74,7 +74,7 @@
+   show(`<h2>${x.id ? "管理用户" : "新增用户"}</h2><p>停用、重置密码或变更部门与角色，会注销该用户的全部会话和个人密钥。</p>
+  <form id="editUser">
+  <label>登录账号<input name="username" required pattern="[a-zA-Z0-9_.\\-]{3,40}" placeholder="3 至 40 位英文字母、数字或 . _ -" value="${esc(x.username || "")}" ${x.id ? "readonly" : ""}></label>
+- <label>手机号${x.id ? " · " + esc(mobileLabel(x)) : ""}<input name="phone" type="tel" maxlength="16" placeholder="${x.id ? "留空保持原号码" : "选填，需本人验证"}"></label>
++ <label>手机号${x.id ? " · " + esc(mobileLabel(x)) : ""}<input name="phone" type="tel" maxlength="16" placeholder="${x.id ? "留空保持原号码" : "选填，请核实号码归属"}"></label>
+  ${x.phone_suffix ? '<label><input type="checkbox" name="clearPhone">清除手机号绑定</label>' : ""}
+  <p>修改或清除后原验证失效。新号码需在「我的账号」验证。</p>
+  <label>姓名<input name="name" required maxlength="40" value="${esc(x.name || "")}"></label>

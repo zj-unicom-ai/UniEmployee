@@ -95,8 +95,13 @@ export function installEnterpriseRoutes(app, db, env = process.env) {
         if (env.ZHIYING_AUTO_MOBILE !== "1" || i.issuer !== env.ZHIYING_PLATFORM_ISSUER ||
             !/^\+[1-9][0-9]{7,14}$/.test(i.mobile) || !/^(?:confirmed:)?[a-f0-9]{32}$/.test(i.revision)) return null;
         const match = db.prepare(`SELECT m.account_id,m.revision FROM verified_mobiles m JOIN users u
-          ON u.id=m.account_id WHERE m.phone=? AND u.enabled=1 AND u.role='employee' AND m.revision NOT LIKE 'pending:%'`).get(i.mobile);
+          ON u.id=m.account_id WHERE m.phone=? AND u.enabled=1 AND u.role='employee'`).get(i.mobile);
         if (!match || !belongsToTenant(db, tenants, match.account_id, i.tenant)) return null;
+        // 只有管理员 /api/users 写入 pending: + 32 字节 base64url。
+        // 自助验证直接写 UUID。委托不修改知应本地登录验证状态。
+        const trustedRegistration = env.ZHIYING_TRUST_ADMIN_MOBILE === "1" &&
+          /^pending:[A-Za-z0-9_-]{43}$/.test(match.revision);
+        if (/^pending:/i.test(match.revision) && !trustedRegistration) return null;
         if (pin) {
           if (!mapped || !pin.platform_rev || mapped.account_id!==pin.account_id ||
               pin.account_id!==match.account_id) return null;
@@ -104,7 +109,7 @@ export function installEnterpriseRoutes(app, db, env = process.env) {
           if (pin.platform_rev!==i.revision || pin.desk_rev!==match.revision) {
             if (purpose!=="resolve" ||
                 (pin.platform_rev!==i.revision && !i.revision.startsWith("confirmed:")) ||
-                (pin.desk_rev!==match.revision && !match.revision.startsWith("confirmed:"))) return null;
+                (pin.desk_rev!==match.revision && !trustedRegistration && !match.revision.startsWith("confirmed:"))) return null;
             db.prepare("UPDATE mobile_pins SET platform_rev=?, desk_rev=? WHERE tenant=? AND issuer=? AND value=?")
               .run(i.revision, match.revision, ...keys);
           }

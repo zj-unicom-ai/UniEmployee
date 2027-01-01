@@ -361,6 +361,7 @@ async def get_agent(employee_id: str, user_id: str | None = None,
     """
     # 企业连接器在每轮使用前校验目录。网络请求在编译缓存锁外执行。
     enterprise_changed = False
+    desk_error = None
     if user_id:
         import os
         from app.connectors import enterprise, uniconnect
@@ -377,10 +378,15 @@ async def get_agent(employee_id: str, user_id: str | None = None,
                 except Exception as exc:
                     enterprise.suspend(key_for_identity)
                     enterprise.prepare_error(exc)
+                    if employee_id == "desk-reader":
+                        desk_error = (str(exc) if isinstance(exc, enterprise.DeskIdentityError) else
+                                      "知应授权校验失败，请联系管理员检查连接器配置和授权。")
                     enterprise_changed = True
     async with _lock:
         if enterprise_changed and user_id:
             invalidate_user(employee_id, user_id)
+            if desk_error:
+                raise enterprise.DeskIdentityError(desk_error)
         if user_id:
             key = f"{employee_id}|{user_id}"
             cfg = catalog.get_effective_config(user_id, employee_id)

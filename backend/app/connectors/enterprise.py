@@ -107,7 +107,7 @@ async def request(subject, purpose, account_id=None, ticket_id=None):
     async with httpx.AsyncClient(trust_env=False, timeout=10) as client:
         response = await client.get(base + path, headers={"Authorization": "Bearer " + token})
     if response.status_code in (401, 403, 404):
-        raise oauth.OAuthError("知应企业身份未匹配、已停用或无权访问。")
+        raise DeskIdentityError("知应企业身份未匹配、已停用或无权访问。")
     response.raise_for_status()
     return response.json()
 
@@ -151,6 +151,10 @@ async def directory(tenant, action, value=None, account_id=None):
     return result
 
 
+class DeskIdentityError(oauth.OAuthError):
+    """只携带可向当前用户展示的身份匹配提示。"""
+
+
 async def ensure(key):
     """按需创建只读网关身份。每轮重新核对企业目录与平台授权。"""
     lock = _locks.setdefault(tuple(key), asyncio.Lock())
@@ -161,7 +165,13 @@ async def ensure(key):
         if cfg.get("auth_type") != uniconnect.ENTERPRISE:
             raise oauth.OAuthError("连接器不是企业授权模式。")
         subject = identity(key[1], key[2])
-        account = await request(subject, "resolve")
+        try:
+            account = await request(subject, "resolve")
+        except DeskIdentityError as exc:
+            if (subject["kind"] == "platform_user_id" and os.getenv("ZHIYING_AUTO_MOBILE") == "1"
+                    and not subject.get("mobile") and (catalog.get_user(key[1]) or {}).get("role") == "user"):
+                raise DeskIdentityError("请先在 UniEmployee 验证预留手机号，再查询知应工单。") from exc
+            raise DeskIdentityError("知应未匹配到可用账号，请联系管理员核对预登记手机号、账号状态和访问权限。") from exc
         if not isinstance(account, dict) or not re.fullmatch(r"[1-9][0-9]*", str(account.get("id", ""))) or not account.get("username"):
             raise oauth.OAuthError("知应未返回有效的企业账号。")
         account = {**account, "id": str(account["id"])}

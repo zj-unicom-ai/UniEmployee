@@ -127,8 +127,9 @@ test("手机号匹配只允许普通员工，固定账号和两端验证版本�
   const routes = new Map();
   const app = {get:(path,fn)=>routes.set(path,fn),post(){},delete(){}};
   const secret = "a".repeat(64), issuer = "urn:uniemployee:test";
-  installEnterpriseRoutes(app,db,{ZHIYING_DELEGATION_TENANTS:"default", ZHIYING_DELEGATION_SECRET:secret,
-    ZHIYING_AUTO_MOBILE:"1", ZHIYING_PLATFORM_ISSUER:issuer});
+  const env = {ZHIYING_DELEGATION_TENANTS:"default", ZHIYING_DELEGATION_SECRET:secret,
+    ZHIYING_AUTO_MOBILE:"1", ZHIYING_PLATFORM_ISSUER:issuer};
+  installEnterpriseRoutes(app,db,env);
   db.exec(`INSERT INTO verified_mobiles VALUES(1,'+8613800000001','first'),(2,'+8613800000002','second')`);
   function resolve(overrides={}) {
     const now = Math.floor(Date.now()/1000);
@@ -145,12 +146,30 @@ test("手机号匹配只允许普通员工，固定账号和两端验证版本�
   }
   assert.equal(resolve({mobile:"+8613800000001"}),403);
   assert.equal(resolve({issuer:"urn:uniemployee:other"}),403);
+  const register = db.prepare("UPDATE verified_mobiles SET revision=? WHERE account_id=2");
+  const pending = "pending:" + "a".repeat(43);
+  register.run(pending);
+  assert.equal(resolve(),403);
+  env.ZHIYING_TRUST_ADMIN_MOBILE = "1";
+  assert.equal(resolve({revision:"pending:" + "a".repeat(32)}),403);
+  assert.equal(resolve({mobile:"+8613800000001"}),403);
+  register.run("pending:invalid");
+  assert.equal(resolve(),403);
+  register.run(pending);
+  assert.equal(resolve(),"2");
+  assert.equal(db.prepare("SELECT revision FROM verified_mobiles WHERE account_id=2").get().revision,pending);
+  env.ZHIYING_TRUST_ADMIN_MOBILE = "0";
+  assert.equal(resolve(),403);
+  env.ZHIYING_TRUST_ADMIN_MOBILE = "1";
+  register.run("pending:" + "b".repeat(43));
+  assert.equal(resolve(),"2");
+  register.run("confirmed:second");
   assert.equal(resolve(),"2");
   assert.equal(resolve({value:"bob"}),403);
   assert.equal(resolve({revision:"c".repeat(32)}),403);
   db.exec("UPDATE verified_mobiles SET revision='changed' WHERE account_id=2");
   assert.equal(resolve(),403);
-  db.exec("UPDATE verified_mobiles SET revision='second' WHERE account_id=2; UPDATE users SET enabled=0 WHERE id=2");
+  db.exec("UPDATE verified_mobiles SET revision='confirmed:second' WHERE account_id=2; UPDATE users SET enabled=0 WHERE id=2");
   assert.equal(resolve(),403);
   db.exec("UPDATE users SET enabled=1 WHERE id=2; DELETE FROM enterprise_identities");
   assert.equal(resolve(),403);
