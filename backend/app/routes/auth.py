@@ -91,6 +91,10 @@ async def login(body: LoginIn, request: Request, desktop: bool = False):
                   after={"reason": "SSO 已启用，仅紧急管理员可使用本地密码"})
         raise HTTPException(403, "企业单点登录已启用，请使用企业登录")
     _LOGIN_FAILS.pop(key, None)
+    return local_session(u, request, desktop)
+
+
+def local_session(u, request, desktop=False):
     tokens = (_desktop_tokens(u, "password") if desktop and not u.get("must_change_password")
               else {"token": auth.create_token(u)})
     audit.log("login", "auth", u["id"],

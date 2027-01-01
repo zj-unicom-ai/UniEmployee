@@ -13,8 +13,10 @@ export const useAuthStore = defineStore('auth', {
     username: (state) => state.user?.username || '',
   },
   actions: {
-    async login(username, password) {
-      const { data } = await api.post('/auth/login', { username, password })
+    async login(username, password, mobile = false) {
+      const { data } = mobile
+        ? await api.post('/auth/mobile/login', { phone: username, code: password })
+        : await api.post('/auth/login', { username, password })
       this.token = data.token
       this.user = data.user
       localStorage.setItem('token', data.token)
