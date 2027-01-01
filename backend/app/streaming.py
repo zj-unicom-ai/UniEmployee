@@ -551,6 +551,8 @@ async def _stream_run(conv_id: str, input_, user_id: str = "default", role: str 
         turn_no = None
     bot_text = ""
     final_answer = None
+    called_tool = False
+    emitted_file = False
 
     # 数据分析专家桥接：把 conv_id 注入工具执行上下文，
     # 让 sql_db_query 工具能按会话隔离地把结构化结果写回缓冲。
@@ -675,6 +677,7 @@ async def _stream_run(conv_id: str, input_, user_id: str = "default", role: str 
                                     continue
                                 artifact_id = conversations.add_file(
                                     conv_id, f["name"], f["path"], f.get("size", 0), turn_no)
+                                emitted_file = True
                                 yield sse({"type": "file", **f, "artifact_id": artifact_id,
                                            "conv_id": conv_id, "turn_no": turn_no})
                         if name == "task" and getattr(m, "tool_call_id", None) in pending_subagents:
@@ -682,16 +685,14 @@ async def _stream_run(conv_id: str, input_, user_id: str = "default", role: str 
                             yield sse({"type": "subagent", "name": sub_name,
                                        "status": "failed" if tool_status == "error" else "completed",
                                        "output": text_of(m)[:2000]})
-                    elif isinstance(m, AIMessage) and m.additional_kwargs.get("desk_answer"):
-                        # Middleware responses have no streamed model chunks.
-                        final_answer = text_of(m)
-                        if not bot_text:
-                            bot_text = final_answer
-                            yield sse({"type": "token", "content": final_answer})
-                    elif gateway and isinstance(m, AIMessage) and not m.tool_calls:
-                        # 非流式模型可能只在 updates 给出最终消息，不能依赖 token 事件。
-                        final_answer = text_of(m)
+                    elif isinstance(m, AIMessage) and not m.tool_calls:
+                        # 中间件和非流式模型可能只在 updates 中提供完整正文。
+                        final_answer = text_of(m) or final_answer
                     elif getattr(m, "tool_calls", None):
+                        # 与前端一致：工具开始时，之前的文字转为过程说明。
+                        called_tool = True
+                        bot_text = ""
+                        final_answer = None
                         for tc in m.tool_calls:
                             name, args = tc.get("name", ""), tc.get("args", {})
                             yield sse({"type": "tool", "id": tc.get("id", ""),
@@ -700,6 +701,17 @@ async def _stream_run(conv_id: str, input_, user_id: str = "default", role: str 
                                 sub_name = args["subagent_type"]
                                 pending_subagents[tc.get("id", "")] = sub_name
                                 yield sse({"type": "subagent", "name": sub_name, "status": "started"})
+        # 等所有分片到达再补发，避免 messages 和 updates 重复显示。
+        if final_answer and not _strip_thinking(bot_text).strip():
+            bot_text = final_answer
+            yield sse({"type": "token", "content": bot_text})
+        if called_tool and not _strip_thinking(bot_text).strip() and not emitted_file:
+            security_status = "error"
+            tracer.flush_pending()
+            traces.finish_run(trace_run_id, status="error", error="empty_answer")
+            yield sse({"type": "error", "error_code": "empty_answer",
+                       "message": "工具调用已结束，但没有返回回答。请查看执行记录确认结果。"})
+            return
         if gateway and final_answer is not None:
             bot_text = final_answer
         # 助手可将 HTML 看板直接内嵌在回复中。归档为受控 HTML 文件，
