@@ -493,7 +493,8 @@ async def _assemble_tools(spec: EmployeeSpec, checkpointer=None,
             if gateway:
                 from app.mcp_gateway.policy import is_destructive_name
                 server_tools = [(server, tool) for server, tool in server_tools
-                                if server in spec.connectors and not is_destructive_name(tool.name)
+                                if server in spec.connectors and tool.name != "desk-query-system-tickets"
+                                and not is_destructive_name(tool.name)
                                 and tool_policy_allows(tool, {"mode": "read_only"})]
             tools += [
                 _guard_tool(
@@ -742,6 +743,12 @@ async def compile_agent(spec: EmployeeSpec, checkpointer, store, user_id: str | 
                                           user_id=user_id, gateway=gateway)
 
     system_prompt = spec.persona
+    desk_workflow_enabled = (
+        not gateway and (spec.mcp_servers.get("desk") or {}).get("tool_policy", {}).get("mode") == "desk_workflow"
+    )
+    if desk_workflow_enabled:
+        from app.connectors.desk_workflow import AGENT_GUIDANCE
+        system_prompt += "\n" + AGENT_GUIDANCE
     system_prompt += _build_user_context(user_id)
     system_prompt += _build_sop_routing(sop_summaries)
     if any(n in (
@@ -772,6 +779,10 @@ async def compile_agent(spec: EmployeeSpec, checkpointer, store, user_id: str | 
             interrupt_on[name] = {"allowed_decisions": ["approve", "reject"],
                                   "when": _fs_write_needs_approval}
         for name in FORCE_APPROVAL_TOOLS:
+            interrupt_on[name] = {"allowed_decisions": ["approve", "reject"]}
+    if desk_workflow_enabled:
+        from app.connectors.mcp_runtime import DESK_WRITE_TOOLS
+        for name in DESK_WRITE_TOOLS:
             interrupt_on[name] = {"allowed_decisions": ["approve", "reject"]}
     desk_middleware = []
     if spec.id == "desk-reader" and len(spec.mcp_servers) == 1 and any(

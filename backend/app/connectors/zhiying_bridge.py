@@ -1,7 +1,9 @@
-"""Single-worker, read-only UniConnect → 知应 bridge. No shared business credential."""
+"""UniConnect → 知应企业身份桥接。工单写入需要平台审批。"""
 
 import json
 import os
+from typing import Literal
+from uuid import uuid4
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -16,7 +18,7 @@ from starlette.responses import JSONResponse
 from app.connectors.gateway_identity import HEADER, ISSUER, IdentityVerifier
 
 
-def create_app(base, secret, bindings, audiences, *, managed=False, publish_rest=False):
+def create_app(base, secret, bindings, audiences, *, managed=False, publish_rest=False, publish_workflow=False):
     url = urlsplit(base)
     if (
         url.scheme != "https"
@@ -121,6 +123,67 @@ def create_app(base, secret, bindings, audiences, *, managed=False, publish_rest
             ctx.request_context.request, "mcp", "get_service_ticket", {"id": id}
         )
 
+    if managed and publish_workflow:
+        from app.connectors import desk_workflow, enterprise
+
+        async def workflow(ctx, purpose, payload, *, write=False):
+            _, entry = resolve(ctx.request_context.request, "mcp")
+            if not entry.get("identity"):
+                raise PermissionError("仅企业身份可以使用工单工作流。")
+            if write and not desk_workflow.approved(entry, purpose, payload):
+                raise PermissionError("请先在 UniEmployee 确认此工单操作。")
+            payload = dict(payload)
+            payload.pop("confirmed", None)
+            try:
+                return await enterprise.workflow_request(entry["identity"], entry["id"], purpose, payload)
+            except (ValueError, httpx.HTTPError) as exc:
+                raise PermissionError(str(exc)) from None
+
+        @server.tool(annotations=readonly)
+        async def get_current_user(ctx: Context):
+            """核对当前知应账号、姓名和部门。"""
+            _, entry = resolve(ctx.request_context.request, "mcp")
+            if not entry.get("identity"):
+                raise PermissionError
+            return await enterprise.request(entry["identity"], "resolve")
+
+        @server.tool(annotations=readonly)
+        async def consult_service_desk(question: str, ctx: Context):
+            """查询知应已发布的 FAQ，未命中时返回工单草稿。展示草稿并等待用户确认。"""
+            return await workflow(ctx, "consult", {"question": question})
+
+        @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False))
+        async def submit_service_ticket(
+            confirmed: Literal[True], key: str, title: str, description: str,
+            department: desk_workflow.Department, ctx: Context,
+        ):
+            """用户确认草稿并通过平台审批后提交。重试沿用草稿 key。"""
+            args = desk_workflow.SubmitArgs(
+                confirmed=confirmed, key=key, title=title, description=description, department=department,
+            ).model_dump(mode="json")
+            return await workflow(ctx, "submit", args, write=True)
+
+        @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False))
+        async def review_service_ticket(
+            id: int, version: int, action: Literal["close", "reopen"],
+            confirmed: Literal[True], ctx: Context, note: str = "",
+        ):
+            """先查询详情，用户明确确认后验收本人待确认工单。退回时填写原因。"""
+            args = desk_workflow.ReviewArgs(
+                id=id, version=version, action=action, confirmed=confirmed, note=note,
+            ).model_dump(mode="json")
+            return await workflow(ctx, "review", args, write=True)
+
+        @server.tool(annotations=readonly)
+        async def query_system_tickets(
+            ctx: Context, id: int | None = None, status: str | None = None,
+            department: str | None = None, page: int | None = None,
+        ):
+            """知应管理员查询全平台工单统计或分页列表。仅知应管理员可用。"""
+            payload = {k: v for k, v in dict(id=id, status=status, department=department, page=page).items()
+                       if v is not None}
+            return await workflow(ctx, "system", payload)
+
     return server.streamable_http_app()
 
 
@@ -135,6 +198,7 @@ def managed_app():
         {k: os.getenv("ZHIYING_" + k.upper() + "_AUD") for k in ("rest", "mcp")},
         managed=True,
         publish_rest=os.getenv("ZHIYING_PUBLISH_REST_TOOL") == "1",
+        publish_workflow=os.getenv("ZHIYING_TICKET_WORKFLOW") == "1",
     )
 
 

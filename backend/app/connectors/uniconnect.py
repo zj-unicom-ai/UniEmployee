@@ -77,13 +77,15 @@ def target(cid):
 
 def validate(config):
     generic = config.get("auth_type") == GENERIC
+    mode = (config.get("tool_policy") or {}).get("mode")
+    workflow = config.get("auth_type") == ENTERPRISE and mode == "desk_workflow"
     if config != {
         "url": providers.resolve(config.get("url")).endpoint if generic else endpoint(),
         "auth_type": GENERIC if generic else (ENTERPRISE if config.get("auth_type") == ENTERPRISE else MODE),
         "transport": "http",
-        "tool_policy": {"mode": "read_only"},
+        "tool_policy": {"mode": "desk_workflow" if workflow else "read_only"},
     }:
-        raise oauth.OAuthError("托管连接器必须使用服务端配置的只读 UniConnect 服务。")
+        raise oauth.OAuthError("托管连接器必须使用服务端配置的 UniConnect 服务及受支持的权限模式。")
 
 
 def authorized(key):
@@ -438,7 +440,8 @@ def lookup(principal, profile=None):
             return None
         if current != data["identity"]:
             return None
-        return {"identity": current, "id": row["external_id"]}
+        return {"identity": current, "id": row["external_id"], "user_id": key[1],
+                "tenant_id": key[2], "connector_id": key[0]}
     return {
         "username": data["account"]["username"],
         "id": row["external_id"],

@@ -213,13 +213,15 @@ def desk():
 
 
 @contextmanager
-def bridge(base, secret, bindings, audiences, *, managed=False):
+def bridge(base, secret, bindings, audiences, *, managed=False, workflow=False):
     app = create_app(
         base,
         secret,
         bindings if managed else lambda: bindings,
         audiences,
         managed=managed,
+        publish_rest=workflow,
+        publish_workflow=workflow,
     )
     with serve(app) as port:
         yield port

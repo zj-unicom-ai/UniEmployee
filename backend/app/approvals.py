@@ -35,6 +35,9 @@ def _conn():
             expires_at      TEXT
         )
     """)
+    con.execute("""CREATE TABLE IF NOT EXISTS approval_executions (
+        approval_id TEXT PRIMARY KEY, claimed_at TEXT NOT NULL
+    )""")
     cols = dblayer.table_columns(con, "approvals")
     if "tenant_id" not in cols:
         con.execute("ALTER TABLE approvals ADD COLUMN tenant_id TEXT DEFAULT 'default'")
@@ -166,3 +169,29 @@ def decide(approval_id: str, decision: str, tenant_id: str | None = None,
         record["status"] = decision
         record["decided_by"] = decided_by
         return record
+
+
+def claim_approved(user_id, tenant_id, tool, args, model) -> bool:
+    """原子领取一条匹配的已批准操作。重复请求不能再次使用同一审批。"""
+    from pydantic import ValidationError
+
+    with _conn() as con:
+        rows = con.execute(
+            "SELECT approval_id,args FROM approvals WHERE user_id=? AND tenant_id=? "
+            "AND tool=? AND status='approve' AND decided_by<>'' AND expires_at>? "
+            "ORDER BY created_at DESC,approval_id DESC",
+            (user_id, tenant_id, tool, _now_str()),
+        ).fetchall()
+        for row in rows:
+            try:
+                approved_args = model.model_validate(json.loads(row["args"])).model_dump(mode="json")
+            except (ValidationError, ValueError, TypeError):
+                continue
+            if approved_args != args:
+                continue
+            result = con.execute(
+                "INSERT INTO approval_executions(approval_id,claimed_at) VALUES(?,?) "
+                "ON CONFLICT(approval_id) DO NOTHING", (row["approval_id"], _now_str()),
+            )
+            return result.rowcount == 1
+    return False
