@@ -25,6 +25,7 @@ from langchain_mcp_adapters.client import MultiServerMCPClient
 
 from app.spec import EmployeeSpec
 from app.subagent_budget import SubagentBudgetMiddleware, policy as subagent_budget_policy
+from app.subagent_calls import SubagentCallMiddleware
 from app.tools.kb import create_ticket
 from app.tools.data_tools import get_my_id, run_python
 from app.tools.search import bocha_search
@@ -258,6 +259,8 @@ def _build_subagent_routing(subagents: list[dict]) -> str:
         "## 子代理委派",
         "以下是可用的子代理。当任务包含独立、耗时的调研/检索/计算环节时，",
         "优先调用 task 工具委派，不要在主对话里反复执行大量工具调用：",
+        "调用 task 时只传 subagent_type 和 description。将完整任务、上下文和输出要求",
+        "都写在 description 中，不要额外传入 task 等参数。",
         "",
     ]
     for s in subagents:
@@ -411,6 +414,17 @@ async def _assemble_tools(spec: EmployeeSpec, checkpointer=None,
             ensure_connector_allowed(name)
             cfg = dict(cfg)
             from app.connectors import oauth as connector_oauth
+            if cfg.get("auth_type") == "uniconnect_business_analysis":
+                from app.connectors import business_analysis
+                try:
+                    business_analysis.validate(cfg)
+                except connector_oauth.OAuthError:
+                    continue
+                if not user_id:
+                    continue
+                from app import catalog
+                tenant = (catalog.get_user(user_id) or {}).get("tenant_id") or "default"
+                tools.append(business_analysis.status_tool(user_id, tenant))
             if cfg.get("auth_type") in ("uniconnect_zhiying", "uniconnect_rest", "uniconnect_zhiying_enterprise"):
                 try:
                     connector_oauth.validate_connector_config(cfg)
@@ -524,17 +538,18 @@ def _init_model(model: str):
     request_timeout = max(0.0, float(os.environ.get("MODEL_REQUEST_TIMEOUT_SEC", "120")))
     if cfg:
         kwargs = {"use_responses_api": False}
-        # 自定义模型名（如 codex/gpt-6-luna）无法被 langchain 推断供应方，
-        # openai: 前缀即显式声明 OpenAI 兼容协议
-        if model.startswith("openai:"):
-            kwargs["model_provider"] = "openai"
         if request_timeout > 0:
             kwargs["timeout"] = request_timeout
         if cfg.get("api_key"):
             kwargs["api_key"] = cfg["api_key"]
         if cfg.get("api_domain"):
             kwargs["base_url"] = cfg["api_domain"]
-        return init_chat_model(cfg["base_model"], **kwargs)
+        try:
+            return init_chat_model(cfg["base_model"], **kwargs)
+        except ValueError:
+            # 自定义模型名（如 codex/gpt-6-luna）langchain 推断不出供应方；
+            # DB 登记模型走 OpenAI 兼容协议，显式指定 provider 重试
+            return init_chat_model(cfg["base_model"], model_provider="openai", **kwargs)
     # 回退到环境变量
     if model.startswith("openai:"):
         kwargs = {"use_responses_api": False}
@@ -785,11 +800,12 @@ async def compile_agent(spec: EmployeeSpec, checkpointer, store, user_id: str | 
         for name in DESK_WRITE_TOOLS:
             interrupt_on[name] = {"allowed_decisions": ["approve", "reject"]}
     desk_middleware = []
-    if spec.id == "desk-reader" and len(spec.mcp_servers) == 1 and any(
+    if desk_workflow_enabled or (spec.id == "desk-reader" and len(spec.mcp_servers) == 1 and any(
         config.get("auth_type") in ("uniconnect_zhiying", "uniconnect_zhiying_enterprise") for config in spec.mcp_servers.values()
-    ):
+    )):
         from app.connectors.zhiying_reader import DeskReaderMiddleware
-        desk_middleware.append(DeskReaderMiddleware())
+        desk_middleware.append(DeskReaderMiddleware(available_tools=[*tools, *skill_tools],
+                                                    employee_name=spec.name))
     agent = create_deep_agent(
         model=(security_policy.official_model() if security_policy.enabled(spec.id)
                else _init_model(spec.model)),
@@ -802,7 +818,7 @@ async def compile_agent(spec: EmployeeSpec, checkpointer, store, user_id: str | 
                                          tools=["read_file"] if gateway else _fs_tools_for_user(user_id)),
                     BusinessSkillsMiddleware(employee_id=spec.id, user_id=user_id,
                                              backend=backend, tools=skill_tools),
-                    *desk_middleware, *budget_middleware],
+                    *desk_middleware, SubagentCallMiddleware(), *budget_middleware],
         backend=backend,
         permissions=fs_permissions,
         interrupt_on=interrupt_on,

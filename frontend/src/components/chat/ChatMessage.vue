@@ -94,7 +94,7 @@ emit: rated(msg, rating, reason)
           <div v-for="(t, ti) in msg.trace" :key="ti" class="trace-item" :class="t.type">
             <template v-if="t.type === 'think'">
               <div class="think-box">
-                <span class="think-label">模型思考</span>
+                <span class="think-label">{{ t._preamble ? '过程说明' : '模型思考' }}</span>
                 <span class="think-text">{{ t.content }}</span>
               </div>
             </template>
@@ -112,15 +112,19 @@ emit: rated(msg, rating, reason)
         </n-collapse-item>
       </n-collapse>
 
-      <!-- 子代理 -->
-      <div v-if="msg.subagents && msg.subagents.length" class="subagent-panel">
-        <div class="subagent-title">子代理</div>
-        <div v-for="sa in msg.subagents" :key="sa.name" class="subagent-item">
-          <span class="subagent-name">🧩 {{ sa.name }}</span>
-          <span class="subagent-status" :class="sa.status">{{ subagentStatusText(sa.status) }}</span>
-          <pre v-if="sa.output" class="subagent-output">{{ sa.output }}</pre>
-        </div>
-      </div>
+      <!-- 子代理：运行中自动展开看进度，结束自动收起；手动展开/收起不被自动逻辑覆盖 -->
+      <n-collapse v-if="msg.subagents && msg.subagents.length" class="trace-collapse subagent-collapse"
+                  :expanded-names="saExpanded" @update:expanded-names="onSaExpand">
+        <n-collapse-item v-for="sa in msg.subagents" :key="sa.name" :name="sa.name">
+          <template #header>
+            <span class="trace-badge subagent-badge">子代理</span>
+            <span class="subagent-name">{{ sa.name }}</span>
+            <span class="subagent-status" :class="sa.status">{{ subagentStatusText(sa.status) }}</span>
+          </template>
+          <div v-if="sa.output" class="md subagent-output" v-html="renderMd(sa.output)"></div>
+          <div v-else-if="sa.status === 'started'" class="subagent-running">子代理检索与归纳进行中，完成后此处展示结论…</div>
+        </n-collapse-item>
+      </n-collapse>
 
       <div v-if="inlineReports.length" class="report-archive-note" role="status">
         <span class="archive-mark" aria-hidden="true">✓</span>
@@ -151,7 +155,7 @@ emit: rated(msg, rating, reason)
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import ReasonPopover from './ReasonPopover.vue'
@@ -159,6 +163,7 @@ import FileCard from './FileCard.vue'
 import DeskTicketResult from './DeskTicketResult.vue'
 import EmployeeMark from './EmployeeMark.vue'
 import ReportViewer from '../agent/analyst/ReportViewer.vue'
+import { renderMd } from '../../composables/useChatStream.js'
 
 const props = defineProps({
   msg: { type: Object, required: true },
@@ -209,6 +214,27 @@ function fmtSize(n) {
 function subagentStatusText(status) {
   const map = { started: '运行中', completed: '已完成', failed: '失败', interrupted: '已中断' }
   return map[status] || status
+}
+
+// 运行中自动展开、结束自动收起；saAuto 记录自动展开过的项，
+// 用户手动展开的已完成项不会被自动收起
+const saExpanded = ref([])
+const saAuto = ref([])
+watch(() => (props.msg.subagents || []).map(s => `${s.name}:${s.status}`).join('|'), () => {
+  for (const sa of props.msg.subagents || []) {
+    if (sa.status === 'started') {
+      if (!saExpanded.value.includes(sa.name)) {
+        saExpanded.value = [...saExpanded.value, sa.name]
+        saAuto.value = [...saAuto.value, sa.name]
+      }
+    } else if (saAuto.value.includes(sa.name)) {
+      saExpanded.value = saExpanded.value.filter(n => n !== sa.name)
+      saAuto.value = saAuto.value.filter(n => n !== sa.name)
+    }
+  }
+}, { immediate: true })
+function onSaExpand(names) {
+  saExpanded.value = names
 }
 </script>
 
@@ -304,20 +330,17 @@ function subagentStatusText(status) {
 .msg-status { margin-top: 8px; font-size: 12px; color: #64748b; }
 .stopped-status { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-/* 子代理面板 */
-.subagent-panel {
-  align-self: stretch; background: #f5f3ff; border: 1px solid #ddd6fe;
-  border-radius: 12px; padding: 10px 14px; font-size: 12.5px; color: #5b21b6;
-}
-.subagent-title { font-size: 11px; font-weight: 700; color: #7c3aed; margin-bottom: 6px; }
-.subagent-item { padding: 4px 0; border-top: 1px solid rgba(124,58,237,0.12); }
-.subagent-item:first-of-type { border-top: 0; }
-.subagent-name { font-weight: 600; color: #5b21b6; }
+/* 子代理面板（默认收起，与思考/工具同款折叠） */
+.subagent-collapse { margin-top: 6px; }
+.subagent-badge { background: #f5f3ff; color: #7c3aed; }
+.subagent-name { font-weight: 600; color: #5b21b6; margin-left: 6px; }
 .subagent-status { margin-left: 8px; font-size: 11px; color: #94a3b8; }
 .subagent-status.started { color: #d97706; }
 .subagent-status.completed { color: #059669; }
 .subagent-status.failed, .subagent-status.interrupted { color: #dc2626; }
-.subagent-output { margin: 5px 0 0; background: #ffffff; border-radius: 6px; padding: 6px 9px; font-size: 11.5px; color: #4c1d95; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto; }
+.subagent-output { background: #f5f3ff; border-radius: 8px; padding: 8px 12px; font-size: 12.5px; color: #4c1d95; max-height: 320px; overflow: auto; }
+.subagent-running { font-size: 12px; color: #8b5cf6; padding: 6px 2px; animation: subagent-pulse 1.6s ease-in-out infinite; }
+@keyframes subagent-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
 
 /* 审批 */
 .approval-card {

@@ -28,6 +28,7 @@ from .workspace import router as workspace_router
 from .market_research import router as market_research_router
 from .market_sources import router as market_sources_router
 from .connectors import router as connectors_router
+from .business_analysis import router as business_analysis_router
 
 from .mobile import router as mobile_router
 
@@ -52,3 +53,4 @@ router.include_router(workspace_router)
 router.include_router(market_research_router)
 router.include_router(market_sources_router)
 router.include_router(connectors_router)
+router.include_router(business_analysis_router)

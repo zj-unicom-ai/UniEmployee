@@ -96,7 +96,7 @@ def _result(run: dict) -> dict:
                     result["resumed_run_id"] = resumed
                     result["message"] = "已处理审批，请使用 resumed_run_id 查询后续任务。"
                 elif (approvals.get(approval_id) or {}).get("status") == "pending":
-                    result["message"] = "请前往 UniEmployee「MCP 网关」处理审批，随后重新查询本任务。"
+                    result["message"] = "请在 UniEmployee 个人菜单的「待办审批」处理，随后重新查询本任务。"
                 else:
                     result["error"] = "approval_closed"
                     result["message"] = "审批已关闭，请重新发起任务。"

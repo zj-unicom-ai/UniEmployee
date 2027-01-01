@@ -1,129 +1,218 @@
 <!-- 资源中心：技能/工具/知识库/SOP/连接器 的查看与 CRUD，普通用户只读 -->
 <template>
   <div class="res-page">
-    <n-tabs v-model:value="activeTab" type="line" animated>
-      <!-- 技能 -->
-      <n-tab-pane name="skills" tab="技能">
-        <div class="res-toolbar">
-          <span class="res-title">技能（{{ catalog.skills?.length || 0 }}）</span>
-          <n-button v-if="isAdmin" size="small" type="primary" @click="openModal('skills')">+ 新建技能</n-button>
-        </div>
-        <div class="card-grid">
-          <div v-for="it in (catalog.skills || [])" :key="it.id" class="res-card tech-card">
-            <div class="card-head">
-              <span class="card-name">{{ it.name }}</span>
-              <n-tag v-if="!it.is_custom" size="tiny" round bordered>内置</n-tag>
-              <n-tag v-else type="info" size="tiny" round bordered>自定义</n-tag>
-            </div>
-            <div class="card-id">{{ it.id }}</div>
-            <div class="card-desc">{{ it.description }}</div>
-            <div class="card-acts">
-              <n-button v-if="isAdmin" size="tiny" quaternary @click="viewSkillContent(it)">查看内容</n-button>
-              <n-button v-if="isAdmin" size="tiny" quaternary type="error" @click="delItem('skills', it.id)">删除</n-button>
-            </div>
-          </div>
-        </div>
-      </n-tab-pane>
+    <!-- 页头 -->
+    <header class="res-head">
+      <h1 class="res-head-title">资源中心</h1>
+      <p class="res-head-sub">统一管理数字员工可复用的能力资产：技能规程、原子工具、知识库、SOP 流程与外部连接器。</p>
+    </header>
 
-      <!-- 工具 -->
-      <n-tab-pane name="tools" tab="工具">
-        <div class="res-toolbar">
-          <span class="res-title">工具（{{ catalog.tools?.length || 0 }}）</span>
-          <span class="res-hint">工具由代码注册，此处仅维护元信息与审批策略</span>
-        </div>
-        <div class="card-grid">
-          <div v-for="it in (catalog.tools || [])" :key="it.id" class="res-card tech-card">
-            <div class="card-head"><span class="card-name">{{ it.name }}</span>
-              <n-tag v-if="it.is_global" type="info" size="tiny" round bordered>内置</n-tag>
-              <n-tag v-if="it.needs_approval" type="warning" size="tiny" round bordered>需审批</n-tag>
-            </div>
-            <div class="card-id">{{ it.id }}</div>
-            <div class="card-desc">{{ it.description }}</div>
-            <div class="card-acts">
-              <n-button v-if="isAdmin" size="tiny" quaternary @click="openModal('tools', it)">编辑</n-button>
-            </div>
-          </div>
-        </div>
-      </n-tab-pane>
+    <!-- 分类切换：图标 + 数量 -->
+    <nav class="res-tiles">
+      <button
+        v-for="t in tabs"
+        :key="t.key"
+        type="button"
+        class="res-tile"
+        :class="{ active: activeTab === t.key }"
+        @click="switchTab(t.key)"
+      >
+        <span class="tile-icon" :style="{ color: t.color, background: t.soft }">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" v-html="t.icon"></svg>
+        </span>
+        <span class="tile-body">
+          <span class="tile-count">{{ t.count }}</span>
+          <span class="tile-label">{{ t.label }}</span>
+        </span>
+      </button>
+    </nav>
 
-      <!-- 知识库 -->
-      <n-tab-pane name="kbs" tab="知识库">
-        <div class="res-toolbar"><span class="res-title">知识库（{{ catalog.knowledge_bases?.length || 0 }}）</span><n-button v-if="isAdmin" size="small" type="primary" @click="openModal('kbs')">+ 新建</n-button></div>
-        <div class="card-grid">
-          <div v-for="kb in (catalog.knowledge_bases || [])" :key="kb.id" class="res-card tech-card">
-            <div class="card-head"><span class="card-name">{{ kb.name }}</span></div>
-            <div class="card-id">{{ kb.id }}</div>
-            <div class="card-desc">{{ kb.description }}</div>
-            <div class="card-desc" style="margin-top:4px">WeKnora 知识库：{{ kb.weknora_kb_id || '未配置' }}</div>
-            <div class="card-acts"><n-button v-if="isAdmin" size="tiny" quaternary @click="openModal('kbs', kb)">编辑</n-button><n-button v-if="isAdmin" size="tiny" quaternary type="error" @click="delItem('kbs', kb.id)">删除</n-button></div>
-          </div>
-        </div>
-        <div style="margin-top:24px">
-          <div class="res-toolbar"><span class="res-title">WeKnora 数据集</span></div>
-          <div v-if="weknoraDatasets.length" class="card-grid">
-            <div v-for="d in weknoraDatasets" :key="d.id" class="res-card tech-card">
-              <div class="card-name">{{ d.name }}</div>
-              <div class="card-id">{{ d.id }}</div>
-              <div class="card-desc">{{ d.description || '无描述' }}</div>
+    <!-- 技能 -->
+    <section v-if="activeTab === 'skills'" class="res-section">
+      <div class="res-toolbar">
+        <n-input v-model:value="keyword" clearable size="small" placeholder="搜索名称、ID 或描述" class="res-search" />
+        <span class="res-hint">技能规程以 SKILL.md 沉淀，员工运行时按需读取</span>
+        <span class="res-spacer"></span>
+        <n-button v-if="isAdmin" size="small" type="primary" @click="openModal('skills')">+ 新建技能</n-button>
+      </div>
+      <div v-if="skillList.length" class="card-grid">
+        <article v-for="it in skillList" :key="it.id" class="res-card">
+          <div class="card-top">
+            <span class="card-icon" :style="{ color: '#2563eb', background: '#eff6ff' }">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" v-html="ICON_PATHS.skills"></svg>
+            </span>
+            <div class="card-title">
+              <div class="card-name">{{ it.name }}</div>
+              <code class="card-id">{{ it.id }}</code>
             </div>
+            <n-tag v-if="!it.is_custom" size="tiny" round :bordered="false">内置</n-tag>
+            <n-tag v-else type="info" size="tiny" round :bordered="false">自定义</n-tag>
           </div>
-          <div v-else class="res-empty">
-            {{ weknoraError || (weknoraConfigured ? 'WeKnora 未返回数据集' : 'WeKnora 未配置（WEKNORA_MCP_TOKEN）') }}
+          <p class="card-desc">{{ it.description || '暂无描述' }}</p>
+          <div v-if="isAdmin" class="card-acts">
+            <n-button size="tiny" quaternary @click="viewSkillContent(it)">查看内容</n-button>
+            <n-button size="tiny" quaternary type="error" @click="delItem('skills', it.id)">删除</n-button>
           </div>
-        </div>
-      </n-tab-pane>
+        </article>
+      </div>
+      <n-empty v-else :description="keyword ? '没有匹配的技能' : '还没有技能'" class="res-empty" />
+    </section>
 
-      <!-- SOP -->
-      <n-tab-pane name="sops" tab="SOP">
-        <div class="res-toolbar"><span class="res-title">SOP 流程文档（{{ catalog.sops?.length || 0 }}）</span><n-button v-if="isAdmin" size="small" type="primary" @click="openModal('sops')">+ 新建 SOP</n-button></div>
-        <div class="card-grid">
-          <div v-for="it in (catalog.sops || [])" :key="it.id" class="res-card tech-card">
-            <div class="card-name">{{ it.name }}</div>
-            <div class="card-id">{{ it.id }}</div>
-            <div class="card-desc">{{ it.description }}</div>
-            <div v-if="it.content" class="card-content" @click.stop="toggleSopContent(it.id)">
-              <div class="content-preview" :class="{ expanded: sopExpanded[it.id] }">{{ it.content }}</div>
-              <span class="expand-btn">{{ sopExpanded[it.id] ? '收起' : '展开全文' }}</span>
+    <!-- 工具 -->
+    <section v-if="activeTab === 'tools'" class="res-section">
+      <div class="res-toolbar">
+        <n-input v-model:value="keyword" clearable size="small" placeholder="搜索名称、ID 或描述" class="res-search" />
+        <span class="res-hint">工具由代码注册，此处仅维护元信息与审批策略</span>
+      </div>
+      <div v-if="toolList.length" class="card-grid">
+        <article v-for="it in toolList" :key="it.id" class="res-card">
+          <div class="card-top">
+            <span class="card-icon" :style="{ color: '#7c3aed', background: '#f5f3ff' }">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" v-html="ICON_PATHS.tools"></svg>
+            </span>
+            <div class="card-title">
+              <div class="card-name">{{ it.name }}</div>
+              <code class="card-id">{{ it.id }}</code>
             </div>
-            <div class="card-acts"><n-button v-if="isAdmin" size="tiny" quaternary @click="openModal('sops', it)">编辑</n-button><n-button v-if="isAdmin" size="tiny" quaternary type="error" @click="delItem('sops', it.id)">删除</n-button></div>
+            <n-tag v-if="it.is_global" type="info" size="tiny" round :bordered="false">内置</n-tag>
+            <n-tag v-if="it.needs_approval" type="warning" size="tiny" round :bordered="false">需审批</n-tag>
           </div>
-        </div>
-      </n-tab-pane>
+          <p class="card-desc">{{ it.description || '暂无描述' }}</p>
+          <div v-if="isAdmin" class="card-acts">
+            <n-button size="tiny" quaternary @click="openModal('tools', it)">编辑</n-button>
+          </div>
+        </article>
+      </div>
+      <n-empty v-else :description="keyword ? '没有匹配的工具' : '还没有工具'" class="res-empty" />
+    </section>
 
-      <!-- 连接器（管理员） -->
-      <n-tab-pane v-if="isAdmin" name="connectors" tab="连接器">
-        <div class="res-toolbar">
-          <span class="res-title">连接器（{{ connectors.length }}）</span>
-          <n-input v-model:value="connectorFilter" clearable size="small" placeholder="按名称筛选" style="width:190px" />
-          <n-button secondary :loading="connectorLoading" @click="loadConnectors">刷新</n-button>
-          <n-button type="primary" size="small" @click="openPresetGallery">从目录添加</n-button>
-          <n-button size="small" @click="openRemoteMcpModal">自定义添加</n-button>
+    <!-- 知识库 -->
+    <section v-if="activeTab === 'kbs'" class="res-section">
+      <div class="res-toolbar">
+        <n-input v-model:value="keyword" clearable size="small" placeholder="搜索名称、ID 或描述" class="res-search" />
+        <span class="res-hint">知识库按员工绑定，回答时标注来源</span>
+        <span class="res-spacer"></span>
+        <n-button v-if="isAdmin" size="small" type="primary" @click="openModal('kbs')">+ 新建知识库</n-button>
+      </div>
+      <div v-if="kbList.length" class="card-grid">
+        <article v-for="kb in kbList" :key="kb.id" class="res-card">
+          <div class="card-top">
+            <span class="card-icon" :style="{ color: '#059669', background: '#ecfdf5' }">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" v-html="ICON_PATHS.kbs"></svg>
+            </span>
+            <div class="card-title">
+              <div class="card-name">{{ kb.name }}</div>
+              <code class="card-id">{{ kb.id }}</code>
+            </div>
+          </div>
+          <p class="card-desc">{{ kb.description || '暂无描述' }}</p>
+          <div class="card-meta">
+            <span class="meta-dot" :class="{ on: !!kb.weknora_kb_id }"></span>
+            <span class="meta-text">{{ kb.weknora_kb_id ? `已接入 WeKnora · ${kb.weknora_kb_id}` : '未接入 WeKnora' }}</span>
+          </div>
+          <div v-if="isAdmin" class="card-acts">
+            <n-button size="tiny" quaternary @click="openModal('kbs', kb)">编辑</n-button>
+            <n-button size="tiny" quaternary type="error" @click="delItem('kbs', kb.id)">删除</n-button>
+          </div>
+        </article>
+      </div>
+      <n-empty v-else :description="keyword ? '没有匹配的知识库' : '还没有知识库'" class="res-empty" />
+
+      <div class="res-sub">
+        <div class="res-sub-head">
+          <h2>WeKnora 数据集</h2>
+          <span class="res-sub-count">{{ weknoraDatasets.length }}</span>
         </div>
-        <p class="connector-help">添加远程 MCP 后，可把它分配给指定用户。个人模式由成员授权，企业模式使用身份映射。</p>
-        <div v-if="filteredConnectors.length" class="connector-list">
-          <article v-for="item in filteredConnectors" :key="item.id" class="connector-row-admin">
-            <div class="connector-mark-sm">{{ item.name.slice(0,1).toUpperCase() }}</div>
-            <div class="connector-info">
-              <strong>{{ item.name }}</strong>
-              <n-tag size="small" :type="item.setupType || 'default'">{{ item.setupLabel || '配置状态待检查' }}</n-tag>
-              <span class="connector-id">{{ item.id }}</span>
-              <span v-if="item.description" class="connector-desc-sm">{{ item.description }}</span>
+        <div v-if="weknoraList.length" class="card-grid">
+          <article v-for="d in weknoraList" :key="d.id" class="res-card">
+            <div class="card-top">
+              <span class="card-icon" :style="{ color: '#059669', background: '#ecfdf5' }">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" v-html="ICON_PATHS.kbs"></svg>
+              </span>
+              <div class="card-title">
+                <div class="card-name">{{ d.name }}</div>
+                <code class="card-id">{{ d.id }}</code>
+              </div>
             </div>
-            <div class="connector-acts">
-              <n-button v-if="item.managedEnterprise" size="tiny" secondary @click="openEnterpriseDirectory">身份映射</n-button>
-              <n-button size="tiny" secondary @click="openConnectorAssignments(item)">分配成员</n-button>
-              <n-button size="tiny" secondary @click="openEditConnector(item)">编辑</n-button>
-              <n-button size="tiny" quaternary type="error" @click="removeConnector(item)">删除</n-button>
-            </div>
+            <p class="card-desc">{{ d.description || '无描述' }}</p>
           </article>
         </div>
-        <n-empty v-else-if="!connectorLoading" description="还没有连接器">
-          <template #extra>
-            <n-button type="primary" size="small" @click="openRemoteMcpModal">添加一个</n-button>
-          </template>
-        </n-empty>
-      </n-tab-pane>
-    </n-tabs>
+        <div v-else class="res-empty-plain">
+          {{ weknoraError || (weknoraConfigured ? 'WeKnora 未返回数据集' : 'WeKnora 未配置（WEKNORA_MCP_TOKEN）') }}
+        </div>
+      </div>
+    </section>
+
+    <!-- SOP -->
+    <section v-if="activeTab === 'sops'" class="res-section">
+      <div class="res-toolbar">
+        <n-input v-model:value="keyword" clearable size="small" placeholder="搜索名称、ID 或描述" class="res-search" />
+        <span class="res-hint">关键流程固化为状态机或规程文档</span>
+        <span class="res-spacer"></span>
+        <n-button v-if="isAdmin" size="small" type="primary" @click="openModal('sops')">+ 新建 SOP</n-button>
+      </div>
+      <div v-if="sopList.length" class="card-grid">
+        <article v-for="it in sopList" :key="it.id" class="res-card">
+          <div class="card-top">
+            <span class="card-icon" :style="{ color: '#d97706', background: '#fffbeb' }">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" v-html="ICON_PATHS.sops"></svg>
+            </span>
+            <div class="card-title">
+              <div class="card-name">{{ it.name }}</div>
+              <code class="card-id">{{ it.id }}</code>
+            </div>
+          </div>
+          <p class="card-desc">{{ it.description || '暂无描述' }}</p>
+          <div v-if="it.content" class="card-content" @click.stop="toggleSopContent(it.id)">
+            <div class="content-preview" :class="{ expanded: sopExpanded[it.id] }">{{ it.content }}</div>
+            <span class="expand-btn">{{ sopExpanded[it.id] ? '收起' : '展开全文' }}</span>
+          </div>
+          <div v-if="isAdmin" class="card-acts">
+            <n-button size="tiny" quaternary @click="openModal('sops', it)">编辑</n-button>
+            <n-button size="tiny" quaternary type="error" @click="delItem('sops', it.id)">删除</n-button>
+          </div>
+        </article>
+      </div>
+      <n-empty v-else :description="keyword ? '没有匹配的 SOP' : '还没有 SOP'" class="res-empty" />
+    </section>
+
+    <!-- 连接器（管理员） -->
+    <section v-if="isAdmin && activeTab === 'connectors'" class="res-section">
+      <div class="res-toolbar">
+        <n-input v-model:value="connectorFilter" clearable size="small" placeholder="按名称筛选" class="res-search" />
+        <span class="res-hint">添加远程 MCP 后，可分配给指定用户。个人模式由成员授权，企业模式使用身份映射。</span>
+        <span class="res-spacer"></span>
+        <n-button size="small" secondary :loading="connectorLoading" @click="loadConnectors">刷新</n-button>
+        <n-button size="small" type="primary" @click="openPresetGallery">从目录添加</n-button>
+        <n-button size="small" secondary @click="openRemoteMcpModal">自定义添加</n-button>
+      </div>
+      <div v-if="filteredConnectors.length" class="connector-list">
+        <article v-for="item in filteredConnectors" :key="item.id" class="connector-row-admin">
+          <div class="connector-mark-sm">{{ item.name.slice(0,1).toUpperCase() }}</div>
+          <div class="connector-info">
+            <div class="connector-title-line">
+              <strong>{{ item.name }}</strong>
+              <n-tag size="small" round :bordered="false" :type="item.setupType || 'default'">{{ item.setupLabel || '配置状态待检查' }}</n-tag>
+            </div>
+            <div class="connector-sub">
+              <code class="connector-id">{{ item.id }}</code>
+              <span v-if="item.description" class="connector-desc-sm">{{ item.description }}</span>
+            </div>
+          </div>
+          <div class="connector-acts">
+            <n-button v-if="item.managedEnterprise" size="tiny" secondary @click="openEnterpriseDirectory">身份映射</n-button>
+            <n-button size="tiny" secondary @click="openConnectorAssignments(item)">分配成员</n-button>
+            <n-button size="tiny" secondary @click="openEditConnector(item)">编辑</n-button>
+            <n-button size="tiny" quaternary type="error" @click="removeConnector(item)">删除</n-button>
+          </div>
+        </article>
+      </div>
+      <n-empty v-else-if="!connectorLoading" description="还没有连接器" class="res-empty">
+        <template #extra>
+          <n-button type="primary" size="small" @click="openRemoteMcpModal">添加一个</n-button>
+        </template>
+      </n-empty>
+    </section>
 
     <!-- 编辑弹窗 -->
     <n-modal v-model:show="modalShow" preset="card" :title="modalTitle" style="width:640px;max-width:92vw">
@@ -332,7 +421,45 @@ const weknoraDatasets = ref([])
 const weknoraError = ref('')
 const weknoraConfigured = ref(true)
 const activeTab = ref('skills')
+const keyword = ref('')
 const sopExpanded = reactive({})
+
+const ICON_PATHS = {
+  skills: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z"/>',
+  tools: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17v3h3l5.3-5.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.3-.7-.7-2.3 2.6-2.6z"/>',
+  kbs: '<path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>',
+  sops: '<path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 13l2 2 4-4"/>',
+  connectors: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+}
+
+const tabs = computed(() => {
+  const items = [
+    { key: 'skills', label: '技能', count: catalog.value.skills?.length || 0, color: '#2563eb', soft: '#eff6ff', icon: ICON_PATHS.skills },
+    { key: 'tools', label: '工具', count: catalog.value.tools?.length || 0, color: '#7c3aed', soft: '#f5f3ff', icon: ICON_PATHS.tools },
+    { key: 'kbs', label: '知识库', count: catalog.value.knowledge_bases?.length || 0, color: '#059669', soft: '#ecfdf5', icon: ICON_PATHS.kbs },
+    { key: 'sops', label: 'SOP', count: catalog.value.sops?.length || 0, color: '#d97706', soft: '#fffbeb', icon: ICON_PATHS.sops },
+  ]
+  if (isAdmin.value) {
+    items.push({ key: 'connectors', label: '连接器', count: connectors.value.length, color: '#0891b2', soft: '#ecfeff', icon: ICON_PATHS.connectors })
+  }
+  return items
+})
+
+function switchTab(key) {
+  activeTab.value = key
+  keyword.value = ''
+}
+
+function matchesKeyword(item) {
+  const q = keyword.value.trim().toLowerCase()
+  if (!q) return true
+  return `${item.name || ''} ${item.id || ''} ${item.description || ''}`.toLowerCase().includes(q)
+}
+const skillList = computed(() => (catalog.value.skills || []).filter(matchesKeyword))
+const toolList = computed(() => (catalog.value.tools || []).filter(matchesKeyword))
+const kbList = computed(() => (catalog.value.knowledge_bases || []).filter(matchesKeyword))
+const sopList = computed(() => (catalog.value.sops || []).filter(matchesKeyword))
+const weknoraList = computed(() => (weknoraDatasets.value || []).filter(matchesKeyword))
 
 const modalShow = ref(false)
 const viewSkillModalShow = ref(false)
@@ -776,28 +903,142 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.res-page { padding: 24px; height: 100%; overflow-y: auto; }
-.res-toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
-.res-title { font-size: 15px; font-weight: 600; color: #0f172a; flex: 1; }
+.res-page { padding: 24px 28px 48px; height: 100%; overflow-y: auto; }
+
+/* ---------- 页头 ---------- */
+.res-head { margin-bottom: 18px; }
+.res-head-title { font-size: 20px; font-weight: 700; color: #0f172a; letter-spacing: -0.01em; }
+.res-head-sub { margin-top: 6px; font-size: 13px; color: #64748b; line-height: 1.6; }
+
+/* ---------- 分类切换 ---------- */
+.res-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.res-tile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+.res-tile:hover { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(15,23,42,0.07); border-color: #cbd5e1; }
+.res-tile.active { border-color: #93c5fd; box-shadow: 0 0 0 3px rgba(59,130,246,0.12), 0 8px 22px rgba(15,23,42,0.06); }
+.tile-icon {
+  width: 40px; height: 40px;
+  border-radius: 11px;
+  display: grid; place-items: center;
+  flex-shrink: 0;
+}
+.tile-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tile-count { font-size: 20px; font-weight: 700; color: #0f172a; line-height: 1.15; }
+.tile-label { font-size: 12px; color: #64748b; }
+
+/* ---------- 工具栏 ---------- */
+.res-toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+.res-search { width: 240px; }
 .res-hint { font-size: 12px; color: #94a3b8; }
-.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
-.res-card { padding: 14px; }
-.card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
-.card-name { font-size: 14px; font-weight: 600; color: #0f172a; }
-.card-id { font-size: 11px; color: #94a3b8; }
-.card-desc { font-size: 13px; color: #64748b; margin-top: 6px; line-height: 1.55; }
-.card-content { margin-top: 8px; border-top: 1px solid #f1f5f9; padding-top: 8px; }
-.content-preview { font-size: 12px; color: #475569; line-height: 1.7; white-space: pre-wrap; max-height: 60px; overflow: hidden; transition: max-height 0.25s ease; }
+.res-spacer { flex: 1; }
+
+/* ---------- 资源卡片 ---------- */
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.res-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(15,23,42,0.04);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+.res-card:hover { transform: translateY(-2px); border-color: #cbd5e1; box-shadow: 0 12px 28px -10px rgba(15,23,42,0.16); }
+.card-top { display: flex; align-items: center; gap: 10px; }
+.card-icon {
+  width: 36px; height: 36px;
+  border-radius: 10px;
+  display: grid; place-items: center;
+  flex-shrink: 0;
+}
+.card-title { flex: 1; min-width: 0; }
+.card-name { font-size: 14px; font-weight: 600; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-id {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #94a3b8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-desc {
+  flex: 1;
+  font-size: 13px;
+  color: #64748b;
+  line-height: 1.6;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.card-meta { display: flex; align-items: center; gap: 7px; font-size: 12px; color: #64748b; }
+.meta-dot { width: 6px; height: 6px; border-radius: 50%; background: #cbd5e1; flex-shrink: 0; }
+.meta-dot.on { background: #10b981; box-shadow: 0 0 0 3px rgba(16,185,129,0.16); }
+.meta-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-content {
+  padding: 10px 12px;
+  background: #f8fafc;
+  border: 1px solid #f1f5f9;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.content-preview {
+  font-size: 12px;
+  color: #475569;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  max-height: 78px;
+  overflow: hidden;
+  transition: max-height 0.25s ease;
+}
 .content-preview.expanded { max-height: 2000px; }
-.expand-btn { font-size: 11px; color: #3b82f6; cursor: pointer; margin-top: 4px; display: inline-block; }
+.expand-btn { font-size: 11px; font-weight: 500; color: #2563eb; cursor: pointer; margin-top: 6px; display: inline-block; }
 .expand-btn:hover { text-decoration: underline; }
-.card-acts { margin-top: 10px; display: flex; gap: 6px; }
+.card-acts { display: flex; gap: 4px; padding-top: 10px; border-top: 1px solid #f1f5f9; }
 
+/* ---------- 子分区 ---------- */
+.res-sub { margin-top: 28px; }
+.res-sub-head { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.res-sub-head h2 { font-size: 15px; font-weight: 600; color: #0f172a; }
+.res-sub-count {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 600;
+}
 
+/* ---------- 空态 ---------- */
+.res-empty {
+  padding: 36px 0;
+  background: #fff;
+  border: 1px dashed #e2e8f0;
+  border-radius: 14px;
+}
+.res-empty-plain { padding: 28px; text-align: center; color: #94a3b8; font-size: 13px; background: #fff; border: 1px dashed #e2e8f0; border-radius: 14px; }
 
-
-
-/* 技能详情弹窗 */
+/* ---------- 技能详情弹窗 ---------- */
 .skill-detail { padding: 4px 0; }
 .skill-detail-name { font-size: 16px; font-weight: 600; color: #0f172a; margin-bottom: 4px; }
 .skill-detail-id { font-size: 12px; color: #94a3b8; margin-bottom: 8px; }
@@ -805,16 +1046,22 @@ onMounted(() => {
 .skill-detail-label { font-size: 12px; font-weight: 600; color: #475569; margin-bottom: 8px; }
 .skill-detail-content { font-size: 13px; color: #0f172a; line-height: 1.7; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; white-space: pre-wrap; word-break: break-word; max-height: 480px; overflow: auto; }
 
-.res-empty { padding: 40px; text-align: center; color: #94a3b8; font-size: 13px; }
-.connector-list { border-top: 1px solid #e7ebf0; }
-.connector-row-admin { display: grid; grid-template-columns: 36px minmax(0,1fr) auto; align-items: center; gap: 12px; min-height: 64px; padding: 10px 4px; border-bottom: 1px solid #e7ebf0; }
-.connector-mark-sm { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid #e1e7ee; border-radius: 10px; background: #fff; color: #20364d; font-size: 15px; font-weight: 700; flex-shrink: 0; }
-.connector-info { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.connector-info strong { color: #102238; font-size: 14px; font-weight: 650; }
-.connector-id { color: #9aa6b2; font-size: 11px; }
-.connector-desc-sm { color: #8795a5; font-size: 12px; }
-.connector-acts { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
-.connector-help { margin: -6px 0 14px; color: #64748b; font-size: 12px; line-height: 1.6; }
+/* ---------- 连接器列表 ---------- */
+.connector-list { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden; box-shadow: 0 1px 2px rgba(15,23,42,0.04); }
+.connector-row-admin { display: grid; grid-template-columns: 40px minmax(0,1fr) auto; align-items: center; gap: 14px; padding: 14px 18px; border-bottom: 1px solid #f1f5f9; transition: background 0.15s ease; }
+.connector-row-admin:last-child { border-bottom: 0; }
+.connector-row-admin:hover { background: #f8fafc; }
+.connector-mark-sm { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 11px; background: linear-gradient(135deg, #3b82f6, #06b6d4); color: #fff; font-size: 15px; font-weight: 700; flex-shrink: 0; }
+.connector-info { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.connector-title-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.connector-title-line strong { color: #0f172a; font-size: 14px; font-weight: 600; }
+.connector-sub { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.connector-id { font-family: var(--font-mono); font-size: 11px; color: #94a3b8; flex-shrink: 0; }
+.connector-desc-sm { color: #64748b; font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.connector-acts { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.connector-help { margin: 0 0 14px; color: #64748b; font-size: 12px; line-height: 1.6; }
+
+/* ---------- 弹窗内列表 ---------- */
 .assignment-list { max-height: 400px; overflow: auto; border-top: 1px solid #e8edf3; }
 .assignment-item { padding: 10px 4px; border-bottom: 1px solid #e8edf3; }
 .assign-name { display: inline-block; min-width: 150px; color: #172033; font-weight: 600; }

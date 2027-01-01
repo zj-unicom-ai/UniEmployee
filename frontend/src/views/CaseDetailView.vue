@@ -83,39 +83,50 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.detail-page { min-height: 100vh; background: #08090C; color: #F5F5F7; }
+/* 页面外壳：全宽浅色，顶部留出固定导航高度 */
+.detail-page { min-height: 100vh; padding-top: 64px; background: #f1f5f9; color: #0f172a; font-family: var(--font-sans); }
 .nav {
   position: fixed; top: 0; left: 0; right: 0; z-index: 100; height: 64px;
   display: flex; align-items: center;
   background: transparent; transition: all 0.3s;
 }
-.nav.scrolled { background: rgba(8,9,12,.72); backdrop-filter: blur(20px) saturate(180%); border-bottom: 1px solid rgba(255,255,255,0.07); }
-.nav-inner { max-width: 1200px; margin: 0 auto; padding: 0 32px; width: 100%; display: flex; align-items: center; justify-content: space-between; }
+.nav.scrolled { background: rgba(255,255,255,.85); backdrop-filter: blur(20px) saturate(180%); border-bottom: 1px solid #e2e8f0; }
+.nav-inner { width: 100%; padding: 0 28px; display: flex; align-items: center; justify-content: space-between; }
 .nav-logo {
-  font-size: 1.1rem;
-  font-weight: 450;
+  font-size: 16px;
+  font-weight: 700;
   letter-spacing: -0.01em;
-  background: linear-gradient(135deg, #5EEAD4, #818CF8, #FBB969);
+  background: linear-gradient(135deg, #2563eb, #0891b2);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
   text-decoration: none;
 }
 .nav-links { display: flex; gap: 32px; }
-.nav-links a { font-size: 14px; color: #9CA3AF; text-decoration: none; cursor: pointer; }
-.nav-links a:hover, .nav-links a.active { color: #F5F5F7; }
-.detail-content { max-width: 800px; margin: 0 auto; padding: 32px 32px 64px; }
-.detail-back { font-size: 13px; color: #818CF8; cursor: pointer; margin-bottom: 24px; display: inline-block; }
+.nav-links a { font-size: 14px; color: #64748b; text-decoration: none; cursor: pointer; }
+.nav-links a:hover, .nav-links a.active { color: #0f172a; }
+.detail-content { padding: 24px 28px 48px; }
+.detail-back { font-size: 13px; color: #2563eb; cursor: pointer; margin-bottom: 16px; display: inline-block; }
 .detail-back:hover { text-decoration: underline; }
-.detail-header { display: flex; align-items: center; gap: 20px; margin-bottom: 32px; }
-.detail-avatar { width: 64px; height: 64px; border-radius: 16px; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; color: #fff; flex-shrink: 0; }
-.detail-name { font-size: 22px; font-weight: 400; color: #F5F5F7; }
-.detail-role { font-size: 14px; color: #9CA3AF; margin-top: 4px; font-weight: 300; }
-.detail-section { margin-bottom: 28px; }
-.detail-section h3 { font-size: 15px; font-weight: 500; color: #D1D5DB; margin-bottom: 12px; }
+.detail-header {
+  display: flex; align-items: center; gap: 12px; margin-bottom: 16px;
+  padding: 16px; background: #fff; border: 1px solid #e2e8f0; border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(15,23,42,.04);
+}
+.detail-avatar { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; font-size: 15px; font-weight: 700; color: #fff; flex-shrink: 0; }
+.detail-name { font-size: 14px; font-weight: 600; color: #0f172a; }
+.detail-role { font-size: 13px; color: #64748b; margin-top: 2px; }
+.detail-section {
+  margin-bottom: 14px; padding: 16px;
+  background: #fff; border: 1px solid #e2e8f0; border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(15,23,42,.04);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+.detail-section:hover { transform: translateY(-2px); border-color: #cbd5e1; box-shadow: 0 12px 28px -10px rgba(15,23,42,.16); }
+.detail-section h3 { font-size: 15px; font-weight: 600; color: #0f172a; margin-bottom: 12px; }
 .detail-tags { display: flex; flex-wrap: wrap; gap: 8px; }
-.detail-tag { font-size: 12px; background: rgba(129,140,248,0.1); color: #818CF8; padding: 4px 10px; border-radius: 8px; }
-.tool-tag { background: rgba(16,185,129,0.1); color: #34D399; }
-.text-muted { font-size: 13px; color: #5C5F66; font-weight: 300; }
-.empty-hint { padding: 40px; text-align: center; color: #5C5F66; font-size: 14px; font-weight: 300; }
+.detail-tag { font-size: 12px; background: #eff6ff; color: #2563eb; padding: 3px 10px; border-radius: 999px; }
+.tool-tag { background: #ecfdf5; color: #059669; }
+.text-muted { font-size: 13px; color: #94a3b8; line-height: 1.6; }
+.empty-hint { padding: 36px; text-align: center; color: #94a3b8; font-size: 13px; background: #fff; border: 1px dashed #e2e8f0; border-radius: 14px; }
 </style>

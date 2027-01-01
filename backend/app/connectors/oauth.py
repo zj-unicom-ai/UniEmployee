@@ -65,13 +65,16 @@ def uses_personal_token(config: dict) -> bool:
 
 
 def uses_user_credentials(config: dict | None) -> bool:
-    return is_oauth_config(config) or uses_personal_token(config or {}) or (config or {}).get("auth_type") in ("uniconnect_zhiying", "uniconnect_rest", "uniconnect_zhiying_enterprise")
+    return is_oauth_config(config) or uses_personal_token(config or {}) or (config or {}).get("auth_type") in ("uniconnect_zhiying", "uniconnect_rest", "uniconnect_zhiying_enterprise", "uniconnect_business_analysis")
 
 
 def validate_connector_config(config: Any) -> None:
     """Reject malformed configs and secrets that would otherwise be stored in plaintext."""
     if not isinstance(config, dict):
         raise OAuthError("连接器 config 必须是 JSON 对象。")
+    if config.get("auth_type") == "uniconnect_business_analysis":
+        from app.connectors import business_analysis
+        business_analysis.validate(config)
     if config.get("auth_type") in ("uniconnect_zhiying", "uniconnect_rest", "uniconnect_zhiying_enterprise"):
         from app.connectors import uniconnect
         uniconnect.validate(config)
@@ -1137,4 +1140,9 @@ class _ConnectorBearerAuth(httpx.Auth):
 
 def runtime_auth(connector_id: str, user_id: str, tenant_id: str) -> httpx.Auth:
     """Create a request-time auth adapter for one user's MCP HTTP connection."""
+    connector = resources.get_connector(connector_id) or {}
+    if (connector.get("config") or {}).get("auth_type") == "uniconnect_business_analysis":
+        from app.connectors import business_analysis
+        business_analysis.validate(connector["config"])
+        return business_analysis.DelegatedAuth(user_id, tenant_id)
     return _ConnectorBearerAuth(connector_id, user_id, tenant_id)

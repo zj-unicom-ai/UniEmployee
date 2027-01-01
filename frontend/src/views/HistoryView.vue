@@ -1,19 +1,54 @@
-<!-- 会话历史：分页表格展示所有历史对话，支持按员工筛选和翻页 -->
+<!-- 会话历史：分页行式列表展示所有历史对话，支持按员工筛选和翻页 -->
 <template>
   <div class="hist-page">
+    <header class="hist-head">
+      <div class="hist-head-text">
+        <h1 class="hist-title">会话历史</h1>
+        <p class="hist-sub">按员工、关键词与归档状态筛选历史对话，点击标题可回到对应会话；支持重命名、置顶、归档、查看执行过程与删除。</p>
+      </div>
+    </header>
+
     <div class="hist-toolbar">
       <n-select v-model:value="empFilter" :options="empOptions" placeholder="全部员工" clearable size="small" style="width:200px" @update:value="onFilterChange" />
       <n-input v-model:value="searchTerm" clearable size="small" class="search-input" placeholder="搜索标题或摘要" :input-props="{ 'aria-label': '搜索会话' }" @update:value="onSearchChange" />
       <n-select v-model:value="archiveFilter" :options="archiveOptions" size="small" style="width:120px" @update:value="onFilterChange" />
     </div>
 
-    <n-data-table
-      :columns="columns"
-      :data="convList"
-      :loading="loading"
-      :bordered="false"
-      size="small"
-    />
+    <section class="hist-section">
+      <div class="section-head">
+        <h2>会话列表</h2>
+        <span class="section-count">{{ total }}</span>
+      </div>
+      <n-spin :show="loading">
+        <div v-if="convList.length" class="row-list">
+          <article v-for="row in convList" :key="row.conv_id" class="row-item">
+            <span class="row-mark">{{ (empNames[row.employee_id] || row.employee_id || '?').slice(0, 1).toUpperCase() }}</span>
+            <div class="row-main">
+              <div class="row-title-line">
+                <a
+                  class="row-title"
+                  @click="router.push({ name: routeNameForEmployee(row.employee_id), query: { conv: row.conv_id } })"
+                >{{ row.pinned ? '置顶 · ' : '' }}{{ (row.title && row.title.trim()) ? row.title : (row.preview || '新对话') }}</a>
+                <n-tag type="success" size="small" round :bordered="false">{{ empNames[row.employee_id] || row.employee_id }}</n-tag>
+              </div>
+              <div class="row-meta">
+                <span>消息数 {{ row.message_count }}</span>
+                <span>更新于 {{ fmtTime(row.updated_at) }}</span>
+              </div>
+            </div>
+            <div class="row-actions">
+              <n-button size="tiny" quaternary @click="beginRename(row)">重命名</n-button>
+              <n-button v-if="!row.archived_at" size="tiny" quaternary @click="updateConv(row, { pinned: !row.pinned })">{{ row.pinned ? '取消置顶' : '置顶' }}</n-button>
+              <n-button size="tiny" quaternary @click="updateConv(row, { archived: !row.archived_at })">{{ row.archived_at ? '移出归档' : '归档' }}</n-button>
+              <n-button size="tiny" quaternary type="primary" @click="router.push({ name: 'trace', query: { conv: row.conv_id } })">执行过程</n-button>
+              <n-button size="tiny" quaternary type="error" @click="confirmDelete(row)">删除</n-button>
+            </div>
+          </article>
+        </div>
+        <n-empty v-else description="没有符合条件的会话" class="empty-box" />
+      </n-spin>
+    </section>
+
     <PaginationBar
       :page="page"
       :page-size="pageSize"
@@ -33,9 +68,9 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, h, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
-import { NButton, NTag, NSpace, useDialog, useMessage } from 'naive-ui'
+import { useDialog, useMessage } from 'naive-ui'
 import api from '../api.js'
 import PaginationBar from '../components/PaginationBar.vue'
 import { routeNameForEmployee } from '../utils/employeeRoutes.js'
@@ -69,40 +104,6 @@ let requestSeq = 0
 const empOptions = computed(() => employees.value.map(e => ({ label: e.name, value: e.id })))
 
 function fmtTime(s) { return (s || '').replace('T', ' ').slice(5, 16) }
-
-const columns = computed(() => [
-  {
-    title: '标题',
-    key: 'title',
-    render: (row) => h('a', {
-      style: 'color:#3b82f6;font-weight:500;cursor:pointer;text-decoration:none',
-      // 按员工类型分流：定制型员工（如 xiaoshu）跳专属对话路由，编排型跳 chat
-      onClick: () => router.push({ name: routeNameForEmployee(row.employee_id), query: { conv: row.conv_id } }),
-    }, `${row.pinned ? '置顶 · ' : ''}${(row.title && row.title.trim()) ? row.title : (row.preview || '新对话')}`),
-  },
-  {
-    title: '员工',
-    key: 'employee_id',
-    width: 100,
-    render: (row) => h(NTag, { type: 'success', size: 'small', round: true, bordered: false }, { default: () => empNames[row.employee_id] || row.employee_id }),
-  },
-  { title: '消息数', key: 'message_count', width: 80 },
-  { title: '更新时间', key: 'updated_at', width: 120, render: (row) => fmtTime(row.updated_at) },
-  {
-    title: '操作',
-    key: 'actions',
-    width: 320,
-    render: (row) => h(NSpace, { size: 'small' }, {
-      default: () => [
-        h(NButton, { size: 'tiny', quaternary: true, onClick: () => beginRename(row) }, { default: () => '重命名' }),
-        ...(!row.archived_at ? [h(NButton, { size: 'tiny', quaternary: true, onClick: () => updateConv(row, { pinned: !row.pinned }) }, { default: () => row.pinned ? '取消置顶' : '置顶' })] : []),
-        h(NButton, { size: 'tiny', quaternary: true, onClick: () => updateConv(row, { archived: !row.archived_at }) }, { default: () => row.archived_at ? '移出归档' : '归档' }),
-        h(NButton, { size: 'tiny', quaternary: true, type: 'primary', onClick: () => router.push({ name: 'trace', query: { conv: row.conv_id } }) }, { default: () => '执行过程' }),
-        h(NButton, { size: 'tiny', quaternary: true, type: 'error', onClick: () => confirmDelete(row) }, { default: () => '删除' }),
-      ],
-    }),
-  },
-])
 
 function confirmDelete(row) {
   dialog.warning({
@@ -215,8 +216,48 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.hist-page { padding: 24px; }
-.hist-toolbar { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
+.hist-page { height: 100%; overflow-y: auto; padding: 24px 28px 48px; font-family: var(--font-sans); }
+
+/* ---------- 页头 ---------- */
+.hist-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 18px; }
+.hist-head-text { min-width: 0; }
+.hist-title { font-size: 20px; font-weight: 700; color: #0f172a; letter-spacing: -0.01em; }
+.hist-sub { margin-top: 6px; max-width: 720px; font-size: 13px; color: #64748b; line-height: 1.6; }
+
+/* ---------- 工具栏 ---------- */
+.hist-toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
 .search-input { width: min(320px, 100%); }
+
+/* ---------- 分区 ---------- */
+.hist-section { margin-bottom: 20px; }
+.section-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.section-head h2 { font-size: 15px; font-weight: 600; color: #0f172a; }
+.section-count { padding: 1px 8px; border-radius: 999px; background: #f1f5f9; color: #64748b; font-size: 11px; font-weight: 600; }
+
+/* ---------- 行式列表 ---------- */
+.row-list { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden; box-shadow: 0 1px 2px rgba(15,23,42,0.04); }
+.row-item { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-bottom: 1px solid #f1f5f9; transition: background 0.15s ease; }
+.row-item:last-child { border-bottom: 0; }
+.row-item:hover { background: #f8fafc; }
+.row-mark {
+  width: 40px; height: 40px;
+  border-radius: 11px;
+  display: grid; place-items: center;
+  background: linear-gradient(135deg, #3b82f6, #06b6d4);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.row-main { flex: 1; min-width: 0; }
+.row-title-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.row-title { color: #0f172a; font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: none; }
+.row-title:hover { color: #2563eb; }
+.row-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; color: #64748b; font-size: 12px; }
+.row-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+
+/* ---------- 空态 ---------- */
+.empty-box { padding: 36px 0; background: #fff; border: 1px dashed #e2e8f0; border-radius: 14px; }
+
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
 </style>

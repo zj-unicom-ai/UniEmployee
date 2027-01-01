@@ -166,6 +166,7 @@ const pageTitleMap = {
   home: '平台首页', chat: '对话工作台', artifacts: '产物工作区', history: '会话历史',
   trace: '执行过程', resources: '资源中心', 'my-connectors': '连接器', 'mcp-gateway': 'MCP 网关',
   'employee-publication': '发布与集成',
+  'gateway-approvals': '待办审批',
   admin: '员工管理', users: '系统设置 · 用户管理', 'change-password': '修改密码',
 
   automation: '系统设置 · 自动任务',
@@ -205,8 +206,8 @@ const menuOptions = computed(() => {
   }
   items.push(mainNavOptions.find(x => x.key === 'resources'))
   items.push(mainNavOptions.find(x => x.key === 'my-connectors'))
-  items.push(mainNavOptions.find(x => x.key === 'mcp-gateway'))
   if (auth.isAdmin) {
+    items.push(mainNavOptions.find(x => x.key === 'mcp-gateway'))
     items.push(...adminOnlyNavOptions.filter(x => x.key !== 'admin'))
   }
   items.push(mainNavOptions.find(x => x.key === 'history')) // 会话历史放系统设置前
@@ -237,6 +238,7 @@ function onMenuSelect(key) {
 
 const userMenuOptions = [
   { label: '个人档案', key: 'profile' },
+  { label: '待办审批', key: 'gateway-approvals' },
   { label: '修改密码', key: 'change-password' },
   { type: 'divider', key: 'd1' },
   { label: '退出登录', key: 'logout' },
@@ -250,6 +252,8 @@ function onUserMenuSelect(key) {
     router.push({ name: 'change-password' })
   } else if (key === 'profile') {
     router.push({ name: 'profile' })
+  } else if (key === 'gateway-approvals') {
+    router.push({ name: 'gateway-approvals' })
   }
 }
 </script>
@@ -300,7 +304,19 @@ function onUserMenuSelect(key) {
   white-space: nowrap;
 }
 
+/* 侧边栏纵向三段：logo 固定 / 主导航可滚动 / 底部入口固定，
+   菜单展开变长时只滚动中间一段，不再压到「返回首页」下面 */
+.main-layout :deep(.n-layout-sider) {
+  display: flex;
+  flex-direction: column;
+}
+.logo-area { flex-shrink: 0; }
 .nav-section { padding: 8px; }
+.nav-section:not(.bottom-section) {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
 .nav-section-title {
   font-size: 10px;
   font-weight: 600;
@@ -310,10 +326,7 @@ function onUserMenuSelect(key) {
   padding: 8px 12px 4px;
 }
 .bottom-section {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  flex-shrink: 0;
   border-top: 1px solid rgba(255,255,255,0.06);
 }
 

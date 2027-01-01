@@ -111,6 +111,9 @@ def test_compiler_passes_assembled_subagents(monkeypatch):
     assert "子代理委派" in captured["system_prompt"]
     assert "researcher" in captured["system_prompt"]
     assert "调研类任务必须先委派 researcher" in captured["system_prompt"]
+    assert "完整任务、上下文和输出要求" in captured["system_prompt"]
+    from app.subagent_calls import SubagentCallMiddleware
+    assert any(isinstance(m, SubagentCallMiddleware) for m in captured["middleware"])
 
 
 def test_stream_run_emits_subagent_events(monkeypatch):
