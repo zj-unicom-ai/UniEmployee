@@ -153,14 +153,16 @@ def test_tool_error_status_passed_through():
     assert "URLError" in tool_events[0]["preview"]
 
 
-def test_execution_events_follow_actual_agent_updates():
+@pytest.mark.parametrize("mode", ["stream", "desk", "update", "both", "empty"])
+def test_execution_events_follow_actual_agent_updates(mode):
     """配置快照、规划清单、工具和结束状态应对应真实 SSE 来源。"""
 
     class EventAgent:
         async def astream(self, *args, **kwargs):
+            yield {"type": "messages", "data": (AIMessageChunk(content="我来查一下。"), None)}
             yield {"type": "updates", "data": {"agent": {
                 "todos": [{"content": "检索资料", "status": "in_progress"}],
-                "messages": [AIMessage(content="", tool_calls=[{
+                "messages": [AIMessage(content="我来查一下。", tool_calls=[{
                     "name": "kb_search", "args": {"query": "资料"}, "id": "call-1",
                 }])],
             }}}
@@ -168,7 +170,11 @@ def test_execution_events_follow_actual_agent_updates():
                 "messages": [ToolMessage(name="kb_search", content="找到资料",
                                          tool_call_id="call-1")],
             }}}
-            yield {"type": "messages", "data": (AIMessageChunk(content="回答"), None)}
+            if mode in ("stream", "both"):
+                yield {"type": "messages", "data": (AIMessageChunk(content="回答"), None)}
+            if mode in ("desk", "update", "both"):
+                msg = AIMessage(content="回答", additional_kwargs={"desk_answer": mode == "desk"})
+                yield {"type": "updates", "data": {"model": {"messages": [msg]}}}
 
     async def run():
         return [json.loads(line[6:].strip())
@@ -199,6 +205,13 @@ def test_execution_events_follow_actual_agent_updates():
     assert [(e["id"], e["status"]) for e in tool_events] == [
         ("call-1", "start"), ("call-1", "end")]
     assert not any(e.get("stage") in ("planning", "skill") for e in events)
+    after_tool = events[events.index(tool_events[-1]) + 1:]
+    if mode == "empty":
+        assert after_tool[-1]["type"] == "error"
+        assert after_tool[-1]["error_code"] == "empty_answer"
+        return
+    assert [e["content"] for e in after_tool if e["type"] == "token"] == ["回答"]
+    assert after_tool[-1]["type"] == "message_end"
     assert any(e.get("stage") == "report" and e.get("status") == "done"
                for e in events)
 
