@@ -72,22 +72,19 @@ def test_fraction_trigger_uses_model_profile():
     assert mw._lc_helper.keep == ("fraction", 0.10)
 
 
-# --- 工具参数瘦身（truncate_args，低于全量压缩的第二档） --------------------
+# --- 默认保留工具参数 ------------------------------------------------------
 
 
-def test_truncate_args_clips_old_tool_args_only():
-    """消息 ≥20 条先触发工具参数截断：旧消息大参数缩短，最近 20 条不动。"""
+def test_default_preserves_old_file_tool_arguments():
+    """默认不截断旧文件工具参数，避免改变已缓存的提示前缀。"""
     _, mw = _mk()
     big = {"content": "x" * 5000}
     msgs = [_tool_msg(big) for _ in range(25)]
     total = mw.token_counter(msgs)
-    assert mw._should_truncate_args(msgs, total) is True
+    assert mw._should_truncate_args(msgs, total) is False
     truncated, modified = mw._truncate_args(msgs, total)
-    assert modified is True
-    # 前 5 条（早于保留窗口）被截断
-    assert truncated[0].tool_calls[0]["args"]["content"].startswith("x" * 20 + "...")
-    assert len(truncated[0].tool_calls[0]["args"]["content"]) < 100
-    # 最后 20 条保持原样
+    assert modified is False
+    assert truncated[0].tool_calls[0]["args"]["content"] == "x" * 5000
     assert truncated[-1].tool_calls[0]["args"]["content"] == "x" * 5000
 
 
