@@ -283,6 +283,7 @@ def test_real_enterprise_gateway(settings, monkeypatch, tmp_path, sms_sink, mobi
         monkeypatch.setattr(mobile_routes, "generate_code", lambda: "123456")
         monkeypatch.setattr(mobile_routes, "_sent", {})
         monkeypatch.setenv("ZHIYING_AUTO_MOBILE", "1")
+        monkeypatch.setenv("ZHIYING_TRUST_ADMIN_MOBILE", "1")
         monkeypatch.setenv("ZHIYING_PLATFORM_ISSUER", "urn:uniemployee:lab")
         monkeypatch.setenv("ZHIYING_IDENTITY_KIND", "platform_user_id")
         monkeypatch.setenv("OIDC_ISSUER", "")
@@ -330,17 +331,22 @@ def test_real_enterprise_gateway(settings, monkeypatch, tmp_path, sms_sink, mobi
                     return {r["username"]: r for r in mgr.get("/api/users").json()}
 
             if mobile:
-                users = desk_phones(phones)
-                assert all(not users[n]["phone_verified"] for n in phones)
+                users = desk_phones({"lisi": phones["lisi"]})
+                assert not users["lisi"]["phone_verified"]
             for name in ("linxiao", "lisi"):
                 with httpx.Client(base_url=base, trust_env=False) as client:
-                    user = (phone_login(client, "zhiying", name) if mobile else
+                    user = (phone_login(client, "zhiying", name) if mobile and name == "lisi" else
                             client.post("/api/login", json=accounts[name]).raise_for_status().json())
                     ids[name] = user["id"]
                     client.post("/api/tickets", json={
                         "title": "企业测试-" + name, "description": "隔离验证",
                         "department": "信息技术部", "key": str(uuid.uuid4()),
                     }).raise_for_status()
+            if mobile:
+                # 先准备工单，再由管理员预登记。此后 linxiao 不登录知应。
+                rows = desk_phones({"linxiao": phones["linxiao"]})
+                assert not rows["linxiao"]["phone_verified"]
+                assert rows["linxiao"]["trusted_registration"]
             with gateway() as (admin, secret, ip):
                 role = admin.post("/v1/rbac/roles", json={
                     "name": "enterprise_reader", "scope": "global", "permissions": uc.PERMISSIONS,
@@ -370,7 +376,7 @@ def test_real_enterprise_gateway(settings, monkeypatch, tmp_path, sms_sink, mobi
                         a, b = [manager.post("/api/admin/users", json={"username":n, "password":password,
                                 "phone":phones[n]}).raise_for_status().json()["id"] for n in phones]
                         assert "mobile" not in ent.identity(a, "default")
-                        assert all(desk_phones({})[n]["phone_verified"] for n in phones)
+                        assert desk_phones({})["lisi"]["phone_verified"]
                         with serve(app, "off") as web:
                             for n in phones:
                                 with httpx.Client(base_url=f"http://127.0.0.1:{web}", trust_env=False) as client:
@@ -441,6 +447,7 @@ def test_real_enterprise_gateway(settings, monkeypatch, tmp_path, sms_sink, mobi
                         users = manager.get("/api/admin/users?page=1").json()["items"]
                         assert all(u["phone_verified"] for u in users if u["id"] in (a,b))
                         assert all(phones[n] not in str(users) for n in phones)
+                        assert not desk_phones({})["linxiao"]["phone_verified"]
                         desk_phones({"lisi": ""})
                         with pytest.raises(oauth.OAuthError):
                             asyncio.run(ent.ensure(("desk", b, "default")))
@@ -580,3 +587,30 @@ def test_phone_login_local_only_and_revision(settings, monkeypatch):
     send().raise_for_status()
     catalog.update_user(uid, status="disabled")
     assert client.post(path, json=payload).status_code == 400
+
+
+def test_desk_identity_error_stops_before_model(settings, monkeypatch):
+    from app import runtime, streaming
+
+    async def denied(key):
+        raise ent.DeskIdentityError("请先在 UniEmployee 验证预留手机号，再查询知应工单。")
+
+    async def noop(*args):
+        pass
+
+    monkeypatch.setenv("MCP_DISABLED", "0")
+    monkeypatch.setitem(streaming.conv_emp_map, "c_desk_denied", "desk-reader")
+    monkeypatch.setattr(runtime, "_lock", asyncio.Lock())
+    monkeypatch.setattr(runtime, "ensure_user_memory", noop)
+    monkeypatch.setattr(ent, "ensure", denied)
+    monkeypatch.setattr(ent, "suspend", lambda key: None)
+    monkeypatch.setattr(catalog, "get_effective_config", lambda *a: {
+        "mcp_servers": {"desk": {"auth_type": uc.ENTERPRISE}}})
+
+    async def run():
+        return [json.loads(line[6:]) async for line in streaming._stream_run(
+            "c_desk_denied", {"messages": [{"role": "user", "content": "我的工单"}]}, user_id="test")]
+
+    events = asyncio.run(run())
+    assert events[-1]["error_code"] == "desk_identity"
+    assert "验证预留手机号" in events[-1]["message"]
